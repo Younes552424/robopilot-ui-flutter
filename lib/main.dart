@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'screens/history_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/planner_screen.dart';
 import 'screens/remote_screen.dart';
 import 'screens/settings_screen.dart';
 import 'state/robo_pilot_state.dart';
@@ -56,6 +57,7 @@ class _RoboPilotAppState extends State<RoboPilotApp> {
         '/remote': (_) => RemoteScreen(state: _state),
         '/settings': (_) => SettingsScreen(state: _state),
         '/history': (_) => HistoryScreen(state: _state),
+        '/planner': (_) => PlannerScreen(state: _state),
       },
     );
   }
