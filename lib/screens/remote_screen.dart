@@ -129,6 +129,15 @@ class RemoteScreen extends StatelessWidget {
                         label: const Text('Historique'),
                       ),
                     ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            Navigator.of(context).pushNamed('/planner'),
+                        icon: const Icon(Icons.route),
+                        label: const Text('Planificateur'),
+                      ),
+                    ),
                   ],
                 ),
               ],
