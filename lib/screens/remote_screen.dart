@@ -6,6 +6,7 @@ import '../widgets/command_history_panel.dart';
 import '../widgets/direction_pad.dart';
 import '../widgets/speed_control_card.dart';
 import '../widgets/status_badge.dart';
+import '../widgets/voice_command_panel.dart';
 
 /// Écran de télécommande interactive en simulation locale pour le robot sélectionné.
 class RemoteScreen extends StatelessWidget {
@@ -68,6 +69,10 @@ class RemoteScreen extends StatelessWidget {
                   safeMode: state.safeMode,
                   onSpeedChanged: state.setSpeed,
                   onSafeModeChanged: state.setSafeMode,
+                ),
+                const SizedBox(height: 14),
+                VoiceCommandPanel(
+                  onExecuteVoiceCommand: state.executeVoiceCommand,
                 ),
                 if (state.statusMessage != null) ...[
                   const SizedBox(height: 14),

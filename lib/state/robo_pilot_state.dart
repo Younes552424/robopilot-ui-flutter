@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../data/initial_data.dart';
 import '../models/robot.dart';
 import '../models/robot_command.dart';
+import '../services/voice_command_parser.dart';
 
 /// Gestionnaire d'état local (100 % simulé) pour l'application RoboPilot UI.
 ///
@@ -26,6 +27,7 @@ class RoboPilotState extends ChangeNotifier {
 
   final List<Robot> _robots;
   final List<RobotCommand> _commands;
+  final VoiceCommandParser voiceParser;
 
   String _selectedRobotId;
   bool _isStopped;
@@ -40,6 +42,7 @@ class RoboPilotState extends ChangeNotifier {
     List<RobotCommand>? commands,
     String? selectedRobotId,
     this._isStopped = false,
+    this.voiceParser = const VoiceCommandParser(),
   })  : _robots = List<Robot>.from(robots ?? initialRobots),
         _commands = List<RobotCommand>.from(commands ?? initialCommands),
         assert(
@@ -182,6 +185,39 @@ class RoboPilotState extends ChangeNotifier {
 
   /// Lève l'état d'arrêt local pour autoriser de nouvelles commandes directionnelles.
   void resume() => setStopped(false);
+
+  /// Analyse une phrase vocale en local via [VoiceCommandParser] et exécute
+  /// les actions correspondantes en passant exclusivement par les méthodes
+  /// métier de [RoboPilotState].
+  ParsedVoiceCommand executeVoiceCommand(
+    String transcript, {
+    DateTime? now,
+  }) {
+    final parsed = voiceParser.parse(transcript);
+    if (!parsed.isRecognized) {
+      final cleaned = transcript.trim();
+      _statusMessage = cleaned.isEmpty
+          ? 'Commande vocale vide : aucune action simulée effectuée.'
+          : 'Commande vocale non reconnue dans la simulation locale : "$cleaned".';
+      notifyListeners();
+      return parsed;
+    }
+
+    if (parsed.safeMode != null) {
+      setSafeMode(parsed.safeMode!);
+    }
+    if (parsed.speed != null) {
+      setSpeed(parsed.speed!);
+    }
+    if (parsed.resume) {
+      resume();
+    }
+    if (parsed.direction != null) {
+      recordCommand(parsed.direction!, now: now);
+    }
+
+    return parsed;
+  }
 
   /// Enregistre une commande locale si [direction] est autorisée et les règles sont remplies.
   ///
