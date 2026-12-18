@@ -1,24 +1,15 @@
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/robot.dart';
 import '../state/robo_pilot_state.dart';
-import 'status_badge.dart';
 
-/// Carte présentant un robot simulé et permettant de le sélectionner ou de le piloter.
 class RobotCard extends StatelessWidget {
-  /// Robot affiché dans la carte.
   final Robot robot;
-
-  /// Indique si ce robot correspond actuellement à `selectedRobotId`.
   final bool isSelected;
-
-  /// Action déclenchée lors d'un appui sur la carte.
   final VoidCallback onSelect;
-
-  /// Action déclenchée lors d'un appui sur le bouton « Piloter ».
   final VoidCallback onPilot;
 
-  /// Crée une carte [RobotCard].
   const RobotCard({
     super.key,
     required this.robot,
@@ -27,174 +18,289 @@ class RobotCard extends StatelessWidget {
     required this.onPilot,
   });
 
+  Color get _batteryColor {
+    if (robot.battery >= 60) {
+      return const Color(0xFF20D6B5);
+    }
+    if (robot.battery >= 30) {
+      return const Color(0xFFFFB547);
+    }
+    return const Color(0xFFFF5C70);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final connected = robot.isConnected;
+    final battery = robot.battery.clamp(0, 100);
 
-    final connectionColor =
-        robot.isConnected ? Colors.green.shade700 : Colors.grey.shade700;
-    final batteryColor = _batteryColor(robot.battery);
+    // Image adaptée à chaque robot
+    final robotImage = robot.id == 'R01'
+        ? 'assets/images/robot1.png'
+        : 'assets/images/robot2.png';
 
-    return Card(
-      key: ValueKey<String>('robot-card-${robot.id}'),
-      elevation: isSelected ? 3 : 1,
-      clipBehavior: Clip.antiAlias,
-      color: isSelected
-          ? colorScheme.primaryContainer.withValues(alpha: 0.35)
-          : colorScheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: isSelected ? colorScheme.primary : colorScheme.outlineVariant,
-          width: isSelected ? 2 : 1,
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(25),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFF123B78),
+            Color(0xFF0B2450),
+            Color(0xFF071A38),
+          ],
         ),
+        border: Border.all(
+          color: isSelected
+              ? const Color(0xFF168CFF)
+              : const Color(0xFF15518A),
+          width: isSelected ? 1.8 : 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF087BFF).withValues(alpha: 0.22),
+            blurRadius: 15,
+            spreadRadius: 1,
+          ),
+        ],
       ),
-      child: InkWell(
-        onTap: onSelect,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CircleAvatar(
-                    radius: 22,
-                    backgroundColor: isSelected
-                        ? colorScheme.primary
-                        : colorScheme.surfaceContainerHighest,
-                    foregroundColor: isSelected
-                        ? colorScheme.onPrimary
-                        : colorScheme.onSurfaceVariant,
-                    child: const Icon(Icons.smart_toy_outlined),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(25),
+          onTap: onSelect,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 10,
+            ),
+            child: Row(
+              children: [
+                // IMAGE CIRCULAIRE DU ROBOT
+                Container(
+                  width: 88,
+                  height: 88,
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: const Color(0xFF071D43),
+                    border: Border.all(
+                      color: const Color(0xFF168CFF),
+                      width: 2,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF087BFF)
+                            .withValues(alpha: 0.35),
+                        blurRadius: 14,
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                robot.name,
-                                style: textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
+                  child: ClipOval(
+                    child: Image.asset(
+                      robotImage,
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) {
+                        return const Icon(
+                          Icons.smart_toy_rounded,
+                          color: Color(0xFF20CFFF),
+                          size: 45,
+                        );
+                      },
+                    ),
+                  ),
+                ),
+
+                const SizedBox(width: 12),
+
+                // INFORMATIONS DU ROBOT
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // NOM ET IDENTIFIANT
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              robot.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF087BFF)
+                                  .withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(15),
+                            ),
+                            child: Text(
+                              robot.id,
+                              style: const TextStyle(
+                                color: Color(0xFF20CFFF),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 11,
                               ),
-                              decoration: BoxDecoration(
-                                color: colorScheme.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                robot.id,
-                                style: textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
+                            ),
+                          ),
+                          if (isSelected) ...[
+                            const SizedBox(width: 5),
+                            const Icon(
+                              Icons.check_circle,
+                              color: Color(0xFF20CFFF),
+                              size: 17,
                             ),
                           ],
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            StatusBadge(
-                              label:
-                                  robot.isConnected ? 'Connecté' : 'Déconnecté',
-                              icon: robot.isConnected
-                                  ? Icons.wifi
-                                  : Icons.wifi_off,
-                              color: connectionColor,
+                        ],
+                      ),
+
+                      const SizedBox(height: 7),
+
+                      // CONNEXION
+                      Row(
+                        children: [
+                          _statusBadge(
+                            connected
+                                ? Icons.wifi
+                                : Icons.wifi_off,
+                            connected ? 'Connecté' : 'Déconnecté',
+                            connected
+                                ? const Color(0xFF20D6B5)
+                                : const Color(0xFF91A9CC),
+                          ),
+                          const SizedBox(width: 7),
+                          _statusBadge(
+                            Icons.battery_charging_full,
+                            '$battery %',
+                            _batteryColor,
+                          ),
+                        ],
+                      ),
+
+                      const SizedBox(height: 8),
+
+                      // VITESSE ET MODE PRUDENT
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.speed_rounded,
+                            color: const Color(0xFF91CFFF),
+                            size: 17,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${robot.speed}%',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
                             ),
-                            StatusBadge(
-                              label: '${robot.battery} %',
-                              icon: _batteryIcon(robot.battery),
-                              color: batteryColor,
-                            ),
-                            if (robot.battery <=
-                                RoboPilotState.lowBatteryThreshold)
-                              StatusBadge(
-                                key: ValueKey<String>(
-                                  'low-battery-badge-${robot.id}',
-                                ),
-                                label: 'Batterie faible',
-                                icon: Icons.warning_amber_rounded,
-                                color: Colors.red.shade700,
+                          ),
+                          const SizedBox(width: 10),
+                          const Icon(
+                            Icons.bolt_rounded,
+                            color: Color(0xFF91CFFF),
+                            size: 17,
+                          ),
+                          const SizedBox(width: 3),
+                          Expanded(
+                            child: Text(
+                              robot.safeMode ? 'Prudent actif' : 'Prudent inactif',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
                               ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (isSelected)
-                    StatusBadge(
-                      label: 'Sélectionné',
-                      icon: Icons.check_circle,
-                      color: colorScheme.primary,
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              const Divider(height: 1),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Wrap(
-                      spacing: 12,
-                      runSpacing: 4,
-                      children: [
-                        Text(
-                          'Vitesse : ${robot.speed} %',
-                          style: textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      const SizedBox(height: 9),
+
+                      // BOUTON PILOTER
+                      SizedBox(
+                        height: 36,
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          key: ValueKey<String>(
+                            'pilot-button-${robot.id}',
+                          ),
+                          onPressed: onPilot,
+                          icon: const Icon(
+                            Icons.gamepad_rounded,
+                            size: 17,
+                          ),
+                          label: const Text(
+                            'Piloter',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF087BFF),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
                           ),
                         ),
-                        Text(
-                          'Mode prudent : ${robot.safeMode ? 'Actif' : 'Inactif'}',
-                          style: textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  FilledButton.icon(
-                    key: ValueKey<String>('pilot-button-${robot.id}'),
-                    onPressed: onPilot,
-                    icon: const Icon(Icons.gamepad_outlined, size: 18),
-                    label: const Text('Piloter'),
-                  ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  IconData _batteryIcon(int battery) {
-    if (battery >= 80) return Icons.battery_full;
-    if (battery >= 40) return Icons.battery_4_bar;
-    return Icons.battery_2_bar;
-  }
-
-  Color _batteryColor(int battery) {
-    if (battery >= 60) return Colors.teal.shade700;
-    if (battery >= 30) return Colors.orange.shade800;
-    return Colors.red.shade700;
+  Widget _statusBadge(
+    IconData icon,
+    String label,
+    Color color,
+  ) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 8,
+        vertical: 5,
+      ),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.13),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: color, size: 14),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
