@@ -54,6 +54,8 @@ void main() {
         );
 
         // Appui sur la carte de R02 : sélection et synchronisation d'état.
+        await tester.ensureVisible(r02Card);
+        await tester.pumpAndSettle();
         await tester.tap(r02Card);
         await tester.pump();
 
@@ -99,6 +101,8 @@ void main() {
         final r02PilotButton = find.byKey(
           const ValueKey<String>('pilot-button-R02'),
         );
+        await tester.ensureVisible(r02PilotButton);
+        await tester.pumpAndSettle();
         await tester.tap(r02PilotButton);
         await tester.pumpAndSettle();
 
