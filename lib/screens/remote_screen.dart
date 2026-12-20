@@ -9,7 +9,7 @@ import '../widgets/status_badge.dart';
 import '../widgets/voice_command_panel.dart';
 
 /// Écran de télécommande interactive en simulation locale pour le robot sélectionné.
-class RemoteScreen extends StatelessWidget {
+class RemoteScreen extends StatefulWidget {
   /// État partagé de la simulation RoboPilot UI.
   final RoboPilotState state;
 
@@ -17,7 +17,47 @@ class RemoteScreen extends StatelessWidget {
   const RemoteScreen({super.key, required this.state});
 
   @override
+  State<RemoteScreen> createState() => _RemoteScreenState();
+}
+
+class _RemoteScreenState extends State<RemoteScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Envoie un STOP sur le réseau et annule le but quand l'app passe en
+  /// arrière-plan ou devient inactive (sécurité : le robot doit s'arrêter).
+  void _onAppLifecyclePausedOrInactive() {
+    widget.state.recordCommand(stopDirection);
+    widget.state.publishCommand(stopDirection);
+    widget.state.cancelGoal();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.inactive:
+        _onAppLifecyclePausedOrInactive();
+      case AppLifecycleState.resumed:
+      case AppLifecycleState.detached:
+      case AppLifecycleState.hidden:
+        break;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final state = widget.state;
     return ListenableBuilder(
       listenable: state,
       builder: (context, _) {
@@ -59,7 +99,9 @@ class RemoteScreen extends StatelessWidget {
                 DirectionPad(
                   isConnected: robot.isConnected,
                   isStopped: state.isStopped,
+                  isRealMode: state.isRealMode,
                   onDirectionPressed: state.recordCommand,
+                  onDirectionRepublish: state.publishCommand,
                   onStopPressed: () => state.recordCommand(stopDirection),
                   onResumePressed: state.resume,
                 ),
