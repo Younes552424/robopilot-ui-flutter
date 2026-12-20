@@ -124,13 +124,45 @@ Anciennement Feature A. Ne **pas** construire sauf demande explicite de ma part.
 
 ## 10. Codebase map
 
-- Entry point: `lib/main.dart` — `MaterialApp` with named routes `/`, `/remote`, `/settings`, `/history`, `/planner`.
+- Entry point: `lib/main.dart` — `MaterialApp` with named routes `/`, `/remote`, `/settings`, `/history`, `/planner`, `/profile`.
 - Navigation: `Navigator.pushNamed` between screens; each screen takes `RoboPilotState state`.
-- State lives in: `lib/state/robo_pilot_state.dart` — `RoboPilotState extends ChangeNotifier` with `recordCommand`, `setSpeed`, `setSafeMode`, `resume`, `selectRobot`, etc.
+- State lives in: `lib/state/robo_pilot_state.dart` — `RoboPilotState extends ChangeNotifier` with `recordCommand`, `setSpeed`, `setSafeMode`, `resume`, `selectRobot`, `executeVoiceCommand`, etc.
 - Commands are recorded in: `RoboPilotState.recordCommand` (`lib/state/robo_pilot_state.dart`); displayed in `lib/widgets/command_history_panel.dart` and `lib/screens/history_screen.dart`.
 - 10-item limit: `_pushCommand` inserts newest-first and trims past `maxCommandsHistory = 10` (line ~369).
 - Safe-mode clamp: `normalizeSpeed` caps requested speed to 40 when `safeMode` is on (line ~111).
 - Allowed directions & STOP constant: `lib/data/initial_data.dart`.
-- UI widgets under `lib/widgets/` (robot_card, direction_pad, speed_control_card, status_badge, command_history_panel).
-- New feature — Planificateur (A*): `lib/services/astar.dart` (pure Dart `AStar` class + top-level `Cell`), `lib/screens/planner_screen.dart` (12×12 grid with terrain types grass/wall/water/forest, 4 visual themes via `PlannerTheme`, terrain cycling on tap, legend card, Timer animation via `RoboPilotState.recordCommand`), `test/astar_test.dart` (6 unit tests).
+- UI widgets under `lib/widgets/` (robot_card, direction_pad, speed_control_card, status_badge, command_history_panel, voice_command_panel).
+- New feature — Planificateur (A*): `lib/services/astar.dart` (pure Dart `AStar` class + `TileProperties` with terrain type and slope, `Cell`), `lib/screens/planner_screen.dart` (12×12 grid with terrain types grass/water/forest/wall, slope adjustment via long-press, 2 path suggestion modes: "Plus rapide" minimizes time cost, "Meilleure autonomie" minimizes energy cost, Timer animation via `RoboPilotState.recordCommand`), `test/astar_test.dart` (6 unit tests).
 - New feature — Commandes vocales multilingues: `lib/services/voice_command_parser.dart` (pure Dart `VoiceCommandParser` + `ParsedVoiceCommand` supporting FR/Darija Latin & Arabic/EN with Levenshtein fuzzy matching, speed regex, safe-mode detection), `RoboPilotState.executeVoiceCommand` (`lib/state/robo_pilot_state.dart`), `lib/widgets/voice_command_panel.dart` integrated into `lib/screens/remote_screen.dart` (`speech_to_text` with simulation fallback + quick chips), `test/voice_command_parser_test.dart` (15 tests).
+- Redesign & profile screen: `lib/screens/profile_screen.dart` (user profile display, robot stats summary), updated `lib/widgets/` with new components, theme consistency across all screens.
+
+## 11. ROS 2 integration (simulation bridge)
+
+This section documents the ROS 2 bridge contract between the app and the robot.
+
+### 11.1 Communication protocol
+- **Transport**: WebSocket at `ws://<robot-ip>:9090` (no path suffix)
+- **Message format**: Every message is `std_msgs/msg/String` whose `data` field is a JSON string.
+- **App → robot topics**:
+  - `/robopilot/command` — `{"direction":"Avancer|Reculer|Gauche|Droite|STOP|Reprendre","speed":0-100,"safe_mode":bool}`
+  - `/robopilot/goal` — `{"x":m,"y":m,"yaw":rad}` or `{"cancel":true}` (x, y in metres in the robot's map frame, NOT planner grid cells)
+- **Robot → app topics**:
+  - `/robopilot/scan` — `{"n":36,"bins":[metres|null x36],"front":number|null,"blocked":bool,"stopped":bool}`; bins[0] = ahead, counter-clockwise (9 = left, 18 = behind, 27 = right)
+  - `/robopilot/map` — `{"w","h","res","ox","oy","frame","data"}`; `data` is w*h chars, row 0 = BOTTOM, '#' occupied, '.' free, '?' unknown; cell (i,j) centre x = ox+(i+0.5)*res, y = oy+(j+0.5)*res
+  - `/robopilot/pose` — `{"x","y","yaw"}`
+  - `/robopilot/nav_status` — `{"state":"idle|navigating|canceling|succeeded|canceled|failed|rejected|error","distance_remaining":number|null}`
+- **No "type" field** in messages; messages are plain payloads per topic.
+
+### 11.2 Rules
+- Safety is enforced on the robot; the app only sends commands and displays data.
+- While STOP is active in the app, only directional commands (Avancer/Reculer/Gauche/Droite) are blocked. STOP, Reprendre, and `{"cancel":true}` on `/robopilot/goal` are always sent, even when the app is stopped or the robot shows Déconnecté.
+- If the robot is Déconnecté, ROS 2 traffic is treated as disconnected — except STOP, Reprendre, and goal cancel which are always sent.
+- Speed is always clamped to [0, 100] and to ≤ 40 in safe mode.
+- **Hold behavior**: while a direction button is held, resend its command every 150 ms. STOP is sent immediately and also sends `{"cancel":true}` to `/robopilot/goal`.
+- **Mode switch**: Simulation/Réel is a switch inside Settings (Simulation is the default), not a `--dart-define` flag. In Simulation mode, ROS 2 traffic is no-oped and local simulation runs unchanged.
+
+### 11.3 Usage
+- Open Settings and toggle the Simulation/Réel switch to enable the bridge.
+- Select a robot and ensure it is Connecté before sending commands.
+- Commands go through `RoboPilotState.recordCommand`, respecting all existing invariants (STOP, safe mode, 10-command limit).
+- Switch back to Simulation or disconnect to revert to pure local simulation.
