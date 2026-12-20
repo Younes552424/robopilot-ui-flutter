@@ -2,7 +2,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:robopilot_ui/data/initial_data.dart';
 import 'package:robopilot_ui/models/robot.dart';
 import 'package:robopilot_ui/models/robot_command.dart';
+import 'package:robopilot_ui/services/ros_bridge_service.dart';
 import 'package:robopilot_ui/state/robo_pilot_state.dart';
+
+/// Double de test de [RosBridgeService] qui enregistre les publications sans
+/// ouvrir de vraie connexion WebSocket.
+class FakeRosBridgeService extends RosBridgeService {
+  final List<Map<String, dynamic>> published = [];
+  bool connectCalled = false;
+
+  @override
+  void connect(String host, int port) {
+    connectCalled = true;
+  }
+
+  @override
+  void publish(String topic, Map<String, dynamic> payload) {
+    published.add({'topic': topic, ...payload});
+  }
+}
 
 void main() {
   group('Modèles Robot et RobotCommand', () {
@@ -185,6 +203,32 @@ void main() {
         () => state.recordCommand('Sauter'),
         throwsArgumentError,
       );
+    });
+  });
+
+  group('Mode Réel - commande vocale (fin sans STOP)', () {
+    test("à la fin d'une commande vocale, aucun message STOP n'est publié",
+        () async {
+      final fakeBridge = FakeRosBridgeService();
+      final state = RoboPilotState(
+        rosBridge: fakeBridge,
+      );
+      // Passe en mode Réel et simule une connexion pour autoriser la publication.
+      state.setRealMode(true);
+      fakeBridge.simulateConnection(true);
+
+      // Une commande directionnelle vocale.
+      state.executeVoiceCommand('Avancer');
+
+      // Aucune publication n'est un message STOP.
+      final stopPublishes = fakeBridge.published.where(
+        (p) => p['direction'] == 'STOP',
+      );
+      expect(stopPublishes, isEmpty);
+
+      // Le but n'est pas annulé à la fin de la commande vocale.
+      expect(fakeBridge.published.any((p) => p['topic'] == '/robopilot/goal'),
+          isFalse);
     });
   });
 }

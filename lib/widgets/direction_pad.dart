@@ -1,15 +1,28 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 /// Pavé directionnel ergonomique et bouton d'arrêt local (`STOP` / `Reprendre`).
-class DirectionPad extends StatelessWidget {
+///
+/// En mode Réel, maintenir une touche directionnelle repousse la commande
+/// sur le réseau toutes les 150 ms (hold-to-resend). L'enregistrement local
+/// via [onDirectionPressed] n'a lieu qu'une seule fois par pression.
+class DirectionPad extends StatefulWidget {
   /// Indique si le robot sélectionné est connecté dans la simulation.
   final bool isConnected;
 
   /// Indique si l'état d'arrêt local est actif.
   final bool isStopped;
 
-  /// Callback déclenché lors d'un appui sur une direction autorisée.
+  /// Indique si le mode Réel (ROS 2) est actif.
+  final bool isRealMode;
+
+  /// Callback déclenché une seule fois lors d'un appui sur une direction autorisée.
   final ValueChanged<String> onDirectionPressed;
+
+  /// Callback appelé toutes les 150 ms tant qu'une direction est maintenue
+  /// (uniquement en mode Réel, republication réseau uniquement).
+  final ValueChanged<String>? onDirectionRepublish;
 
   /// Callback déclenché lors d'un appui sur le bouton central `STOP`.
   final VoidCallback onStopPressed;
@@ -22,12 +35,62 @@ class DirectionPad extends StatelessWidget {
     super.key,
     required this.isConnected,
     required this.isStopped,
+    required this.isRealMode,
     required this.onDirectionPressed,
+    this.onDirectionRepublish,
     required this.onStopPressed,
     required this.onResumePressed,
   });
 
-  bool get _canMove => isConnected && !isStopped;
+  @override
+  State<DirectionPad> createState() => _DirectionPadState();
+}
+
+class _DirectionPadState extends State<DirectionPad> {
+  bool get _canMove => widget.isConnected && !widget.isStopped;
+
+  Timer? _holdTimer;
+
+  void _startHold(String direction) {
+    // Enregistrement local une seule fois par pression.
+    widget.onDirectionPressed(direction);
+
+    // Republication réseau toutes les 150 ms en mode Réel.
+    if (!widget.isRealMode || widget.onDirectionRepublish == null) return;
+
+    _holdTimer?.cancel();
+    _holdTimer = Timer.periodic(
+      const Duration(milliseconds: 150),
+      (_) => widget.onDirectionRepublish!(direction),
+    );
+  }
+
+  void _stopHold() {
+    _holdTimer?.cancel();
+    _holdTimer = null;
+  }
+
+  @override
+  void dispose() {
+    _stopHold();
+    super.dispose();
+  }
+
+  Widget _buildDirectionButton({
+    required String label,
+    required IconData icon,
+    required String direction,
+  }) {
+    return _HoldDirectionButton(
+      enabled: _canMove,
+      label: label,
+      icon: icon,
+      onPressed: () => _startHold(direction),
+      onHoldRepublish: widget.onDirectionRepublish != null && widget.isRealMode
+          ? (dir) => widget.onDirectionRepublish!(dir)
+          : null,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,7 +115,7 @@ class DirectionPad extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            if (!isConnected)
+            if (!widget.isConnected)
               _NoticeBanner(
                 icon: Icons.wifi_off,
                 color: Colors.grey.shade800,
@@ -60,7 +123,7 @@ class DirectionPad extends StatelessWidget {
                 message:
                     'Robot déconnecté : les commandes directionnelles sont désactivées.',
               )
-            else if (isStopped)
+            else if (widget.isStopped)
               _NoticeBanner(
                 icon: Icons.pause_circle_filled,
                 color: colorScheme.error,
@@ -70,16 +133,15 @@ class DirectionPad extends StatelessWidget {
                 message:
                     'Arrêt local actif : appuyez sur Reprendre pour réactiver les directions.',
               ),
-            if (!isConnected || isStopped) const SizedBox(height: 14),
+            if (!widget.isConnected || widget.isStopped) const SizedBox(height: 14),
             Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _DirectionButton(
+                  _buildDirectionButton(
                     label: 'Avancer',
                     icon: Icons.arrow_upward,
-                    enabled: _canMove,
-                    onPressed: () => onDirectionPressed('Avancer'),
+                    direction: 'Avancer',
                   ),
                   const SizedBox(height: 10),
                   Wrap(
@@ -88,15 +150,14 @@ class DirectionPad extends StatelessWidget {
                     alignment: WrapAlignment.center,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      _DirectionButton(
+                      _buildDirectionButton(
                         label: 'Gauche',
                         icon: Icons.arrow_back,
-                        enabled: _canMove,
-                        onPressed: () => onDirectionPressed('Gauche'),
+                        direction: 'Gauche',
                       ),
                       FilledButton.icon(
                         key: const ValueKey<String>('stop-button'),
-                        onPressed: isConnected ? onStopPressed : null,
+                        onPressed: widget.isConnected ? widget.onStopPressed : null,
                         style: FilledButton.styleFrom(
                           backgroundColor: colorScheme.error,
                           foregroundColor: colorScheme.onError,
@@ -111,29 +172,27 @@ class DirectionPad extends StatelessWidget {
                           style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
-                      _DirectionButton(
+                      _buildDirectionButton(
                         label: 'Droite',
                         icon: Icons.arrow_forward,
-                        enabled: _canMove,
-                        onPressed: () => onDirectionPressed('Droite'),
+                        direction: 'Droite',
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  _DirectionButton(
+                  _buildDirectionButton(
                     label: 'Reculer',
                     icon: Icons.arrow_downward,
-                    enabled: _canMove,
-                    onPressed: () => onDirectionPressed('Reculer'),
+                    direction: 'Reculer',
                   ),
                 ],
               ),
             ),
-            if (isStopped) ...[
+            if (widget.isStopped) ...[
               const SizedBox(height: 16),
               FilledButton.icon(
                 key: const ValueKey<String>('resume-button'),
-                onPressed: isConnected ? onResumePressed : null,
+                onPressed: widget.isConnected ? widget.onResumePressed : null,
                 icon: const Icon(Icons.play_arrow),
                 label: const Text('Reprendre'),
               ),
@@ -145,32 +204,75 @@ class DirectionPad extends StatelessWidget {
   }
 }
 
-class _DirectionButton extends StatelessWidget {
+/// Bouton directionnel avec support press-and-hold.
+///
+/// - `onPressed` est appelé une seule fois à l'appui (enregistrement local).
+/// - `onHoldRepublish` est appelé toutes les 150 ms tant que le doigt reste
+///   appuyé (republication réseau uniquement, mode Réel).
+class _HoldDirectionButton extends StatefulWidget {
+  final bool enabled;
   final String label;
   final IconData icon;
-  final bool enabled;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
+  final ValueChanged<String>? onHoldRepublish;
 
-  const _DirectionButton({
+  const _HoldDirectionButton({
+    required this.enabled,
     required this.label,
     required this.icon,
-    required this.enabled,
-    required this.onPressed,
+    this.onPressed,
+    this.onHoldRepublish,
   });
 
   @override
+  State<_HoldDirectionButton> createState() => _HoldDirectionButtonState();
+}
+
+class _HoldDirectionButtonState extends State<_HoldDirectionButton> {
+  Timer? _holdTimer;
+
+  void _startHold() {
+    if (!widget.enabled) return;
+    widget.onPressed?.call();
+    if (widget.onHoldRepublish == null) return;
+
+    final label = widget.label;
+    _holdTimer?.cancel();
+    _holdTimer = Timer.periodic(
+      const Duration(milliseconds: 150),
+      (_) => widget.onHoldRepublish!(label),
+    );
+  }
+
+  void _stopHold() {
+    _holdTimer?.cancel();
+    _holdTimer = null;
+  }
+
+  @override
+  void dispose() {
+    _stopHold();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return FilledButton.tonalIcon(
-      key: ValueKey<String>('direction-$label'),
-      onPressed: enabled ? onPressed : null,
-      style: FilledButton.styleFrom(
-        minimumSize: const Size(116, 52),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+    return GestureDetector(
+      onTapDown: (_) => _startHold(),
+      onTapUp: (_) => _stopHold(),
+      onTapCancel: _stopHold,
+      child: FilledButton.tonalIcon(
+        key: ValueKey<String>('direction-${widget.label}'),
+        onPressed: widget.enabled ? widget.onPressed : null,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(116, 52),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
+        icon: Icon(widget.icon),
+        label: Text(widget.label),
       ),
-      icon: Icon(icon),
-      label: Text(label),
     );
   }
 }

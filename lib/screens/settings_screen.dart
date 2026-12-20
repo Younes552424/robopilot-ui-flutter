@@ -22,6 +22,8 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
+  late final TextEditingController _rosHostController;
+  late final TextEditingController _rosPortController;
 
   late String _syncedRobotId;
   late int _draftSpeed;
@@ -32,12 +34,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _nameController = TextEditingController();
+    _rosHostController = TextEditingController(text: widget.state.rosHost);
+    _rosPortController = TextEditingController(
+      text: widget.state.rosPort.toString(),
+    );
     _syncDraftFromState(clearFeedback: false);
   }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _rosHostController.dispose();
+    _rosPortController.dispose();
     super.dispose();
   }
 
@@ -302,6 +310,160 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 14),
+                  Card(
+                    elevation: 1,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(color: colorScheme.outlineVariant),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: SwitchListTile(
+                                  key: const ValueKey<String>(
+                                    'real-mode-switch',
+                                  ),
+                                  title: const Text('Mode Réel (ROS 2)'),
+                                  subtitle: const Text(
+                                    'Envoie les commandes sur le pont WebSocket ROS 2 '
+                                    'au lieu de la simulation locale.',
+                                  ),
+                                  value: widget.state.isRealMode,
+                                  onChanged: (enabled) {
+                                    widget.state.setRealMode(enabled);
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 3,
+                                child: TextFormField(
+                                  key: const ValueKey<String>(
+                                    'ros-host-field',
+                                  ),
+                                  controller: _rosHostController,
+                                  textInputAction: TextInputAction.next,
+                                  keyboardType: TextInputType.text,
+                                  decoration: const InputDecoration(
+                                    labelText: 'IP du robot (hôte)',
+                                    hintText: 'Ex. 192.168.1.42',
+                                    border: OutlineInputBorder(),
+                                    prefixIcon: Icon(Icons.router),
+                                  ),
+                                  validator: (value) {
+                                    final trimmed = value?.trim() ?? '';
+                                    if (trimmed.isEmpty) {
+                                      return 'L\'adresse IP est requise.';
+                                    }
+                                    return null;
+                                  },
+                                  onChanged: (_) {},
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                flex: 1,
+                                child: TextFormField(
+                                  key: const ValueKey<String>(
+                                    'ros-port-field',
+                                  ),
+                                  controller: _rosPortController,
+                                  textInputAction: TextInputAction.done,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Port',
+                                    hintText: '9090',
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  validator: (value) {
+                                    final trimmed = value?.trim() ?? '';
+                                    if (trimmed.isEmpty) {
+                                      return 'Le port est requis.';
+                                    }
+                                    final port = int.tryParse(trimmed);
+                                    if (port == null || port < 1 || port > 65535) {
+                                      return 'Port invalide (1–65535).';
+                                    }
+                                    return null;
+                                  },
+                                  onChanged: (_) {},
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: OutlinedButton.icon(
+                              key: const ValueKey<String>(
+                                'apply-ros-config-button',
+                              ),
+                              onPressed: () {
+                                final isValid = _formKey.currentState?.validate()
+                                    ?? false;
+                                if (!isValid) return;
+                                widget.state.setRosConfig(
+                                  _rosHostController.text.trim(),
+                                  int.parse(_rosPortController.text.trim()),
+                                );
+                                setState(() {
+                                  _feedbackMessage =
+                                      'Configuration ROS 2 appliquée '
+                                      '(${_rosHostController.text}:'
+                                      '${_rosPortController.text}).';
+                                });
+                              },
+                              icon: const Icon(Icons.cloud_queue),
+                              label: const Text('Appliquer'),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Center(
+                            child: StatusBadge(
+                              label: widget.state.isRealMode
+                                  ? 'Mode Réel activé — commandes via ROS 2'
+                                  : 'Mode Simulation — commandes locales uniquement',
+                              icon: widget.state.isRealMode
+                                  ? Icons.cloud_queue
+                                  : Icons.science_outlined,
+                              color: widget.state.isRealMode
+                                  ? Colors.orange.shade700
+                                  : colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          if (widget.state.rosConnected) ...[
+                            const SizedBox(height: 8),
+                            Center(
+                              child: StatusBadge(
+                                label: 'Pont ROS 2 connecté',
+                                icon: Icons.wifi,
+                                color: Colors.green.shade700,
+                              ),
+                            ),
+                          ] else if (widget.state.isRealMode) ...[
+                            const SizedBox(height: 8),
+                            Center(
+                              child: StatusBadge(
+                                label: 'Pont ROS 2 non connecté',
+                                icon: Icons.wifi_off,
+                                color: Colors.red.shade700,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 14),
                   Center(
