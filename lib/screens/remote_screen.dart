@@ -34,11 +34,16 @@ class _RemoteScreenState extends State<RemoteScreen>
     super.dispose();
   }
 
-  /// Envoie un STOP sur le réseau et annule le but quand l'app passe en
-  /// arrière-plan ou devient inactive (sécurité : le robot doit s'arrêter).
+  /// Sécurité quand l'app passe en arrière-plan ou devient inactive :
+  /// ne jamais envoyer un vrai STOP (le node robot le maintient jusqu'à
+  /// Reprendre). On maintient la dernière direction à vitesse 0 et on
+  /// annule le but ROS en cours. S'il n'y a pas encore eu de commande
+  /// directionnelle, on ne publie qu'une annulation de but (pas de STOP).
   void _onAppLifecyclePausedOrInactive() {
-    widget.state.recordCommand(stopDirection);
-    widget.state.publishCommand(stopDirection);
+    final lastDirection = widget.state.lastCommand?.direction;
+    if (lastDirection != null) {
+      widget.state.publishCommand(lastDirection, speed: 0);
+    }
     widget.state.cancelGoal();
   }
 
@@ -102,7 +107,10 @@ class _RemoteScreenState extends State<RemoteScreen>
                   isRealMode: state.isRealMode,
                   onDirectionPressed: state.recordCommand,
                   onDirectionRepublish: state.publishCommand,
-                  onStopPressed: () => state.recordCommand(stopDirection),
+                  onStopPressed: () {
+                    state.recordCommand(stopDirection);
+                    state.publishCommand(stopDirection);
+                  },
                   onResumePressed: state.resume,
                 ),
                 const SizedBox(height: 14),

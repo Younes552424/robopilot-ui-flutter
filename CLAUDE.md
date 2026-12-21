@@ -126,12 +126,14 @@ Anciennement Feature A. Ne **pas** construire sauf demande explicite de ma part.
 
 - Entry point: `lib/main.dart` — `MaterialApp` with named routes `/`, `/remote`, `/settings`, `/history`, `/planner`, `/profile`.
 - Navigation: `Navigator.pushNamed` between screens; each screen takes `RoboPilotState state`.
-- State lives in: `lib/state/robo_pilot_state.dart` — `RoboPilotState extends ChangeNotifier` with `recordCommand`, `setSpeed`, `setSafeMode`, `resume`, `selectRobot`, `executeVoiceCommand`, etc.
+- State lives in: `lib/state/robo_pilot_state.dart` — `RoboPilotState extends ChangeNotifier` with `recordCommand`, `setSpeed`, `setSafeMode`, `resume`, `selectRobot`, `executeVoiceCommand`, `publishCommand`, `cancelGoal`, `setRealMode`, etc.
 - Commands are recorded in: `RoboPilotState.recordCommand` (`lib/state/robo_pilot_state.dart`); displayed in `lib/widgets/command_history_panel.dart` and `lib/screens/history_screen.dart`.
 - 10-item limit: `_pushCommand` inserts newest-first and trims past `maxCommandsHistory = 10` (line ~369).
 - Safe-mode clamp: `normalizeSpeed` caps requested speed to 40 when `safeMode` is on (line ~111).
 - Allowed directions & STOP constant: `lib/data/initial_data.dart`.
 - UI widgets under `lib/widgets/` (robot_card, direction_pad, speed_control_card, status_badge, command_history_panel, voice_command_panel).
+- ROS 2 bridge: `lib/services/ros_bridge_service.dart` — advertises `/robopilot/command` and `/robopilot/goal` (type `std_msgs/msg/String`) on every WebSocket connect before subscribing; `publishCommand` sends to `/robopilot/command`, `cancelGoal` sends `{"cancel":true}` to `/robopilot/goal`. Both are no-oped in Simulation mode.
+- Real-mode safety rule: only the user's STOP / Reprendre actions send a real STOP / Reprendre direction over ROS. Lifecycle (paused/inactive) sends last direction at speed 0 + `{"cancel":true}`, never a real STOP. Voice-command end and hold release simply stop republishing (no STOP).
 - New feature — Planificateur (A*): `lib/services/astar.dart` (pure Dart `AStar` class + `TileProperties` with terrain type and slope, `Cell`), `lib/screens/planner_screen.dart` (12×12 grid with terrain types grass/water/forest/wall, slope adjustment via long-press, 2 path suggestion modes: "Plus rapide" minimizes time cost, "Meilleure autonomie" minimizes energy cost, Timer animation via `RoboPilotState.recordCommand`), `test/astar_test.dart` (6 unit tests).
 - New feature — Commandes vocales multilingues: `lib/services/voice_command_parser.dart` (pure Dart `VoiceCommandParser` + `ParsedVoiceCommand` supporting FR/Darija Latin & Arabic/EN with Levenshtein fuzzy matching, speed regex, safe-mode detection), `RoboPilotState.executeVoiceCommand` (`lib/state/robo_pilot_state.dart`), `lib/widgets/voice_command_panel.dart` integrated into `lib/screens/remote_screen.dart` (`speech_to_text` with simulation fallback + quick chips), `test/voice_command_parser_test.dart` (15 tests).
 - Redesign & profile screen: `lib/screens/profile_screen.dart` (user profile display, robot stats summary), updated `lib/widgets/` with new components, theme consistency across all screens.

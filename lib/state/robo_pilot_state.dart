@@ -163,8 +163,9 @@ class RoboPilotState extends ChangeNotifier {
   }
 
   /// Publie une commande de direction sur le réseau en mode Réel.
+  /// [speed] override optionnel de la vitesse (par défaut la vitesse courante).
   /// Respecte les exemptions (STOP, Reprendre).
-  void publishCommand(String direction) {
+  void publishCommand(String direction, {int? speed}) {
     if (!_isRealMode) return;
 
     final isExempt = direction == stopDirection || direction == 'Reprendre';
@@ -174,7 +175,7 @@ class RoboPilotState extends ChangeNotifier {
       return;
     }
 
-    final effectiveSpeed = normalizeSpeed(_speed, safeMode: _safeMode);
+    final effectiveSpeed = speed ?? normalizeSpeed(_speed, safeMode: _safeMode);
 
     _rosBridge.publish('/robopilot/command', {
       'direction': direction,
@@ -347,7 +348,12 @@ class RoboPilotState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void resume() => setStopped(false);
+  void resume() {
+    setStopped(false);
+    if (_isRealMode) {
+      publishCommand('Reprendre');
+    }
+  }
 
   /// Analyse une phrase vocale en local via [VoiceCommandParser] et exécute
   /// les actions correspondantes en passant exclusivement par les méthodes
