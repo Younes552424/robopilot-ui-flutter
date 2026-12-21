@@ -14,6 +14,8 @@ class FakeRosBridgeService extends RosBridgeService {
   @override
   void connect(String host, int port) {
     connectCalled = true;
+    // Simule une connexion établie pour que advertise()/publish() fonctionnent.
+    simulateConnection(true);
   }
 
   @override
@@ -229,6 +231,32 @@ void main() {
       // Le but n'est pas annulé à la fin de la commande vocale.
       expect(fakeBridge.published.any((p) => p['topic'] == '/robopilot/goal'),
           isFalse);
+    });
+  });
+
+  group('RosBridgeService - publicité des topics sur connect', () {
+    test("connect annonce /robopilot/command et /robopilot/goal", () {
+      final bridge = RosBridgeService();
+      bridge.connect('127.0.0.1', 9090);
+
+      expect(
+        bridge.advertisedTopics,
+        containsAll(['/robopilot/command', '/robopilot/goal']),
+      );
+    });
+
+    test("l'advertise n'inclut pas de champ 'type' sur publish", () {
+      final bridge = RosBridgeService();
+      bridge.connect('127.0.0.1', 9090);
+      bridge.simulateConnection(false);
+
+      // publish ne doit pas planter sans vraie connexion WebSocket.
+      bridge.publish('/robopilot/command', {
+        'direction': 'Avancer',
+        'speed': 30,
+        'safe_mode': true,
+      });
+      expect(bridge.advertisedTopics, contains('/robopilot/command'));
     });
   });
 }

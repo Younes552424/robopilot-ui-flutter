@@ -27,6 +27,10 @@ class RosBridgeService {
 
   bool get isConnected => _isConnected;
 
+  /// Topics sur lesquels [publish] peut envoyer des messages, annoncés
+  /// à rosbridge dès la connexion (avant toute publication).
+  final List<String> advertisedTopics = [];
+
   void connect(String host, int port) {
     disconnect();
 
@@ -41,6 +45,11 @@ class RosBridgeService {
       _isConnected = true;
       _connectionController.add(true);
 
+      // Annonce les topics avant toute publication (rosbridge nécessite
+      // le type de topic pour pouvoir router les messages).
+      advertise('/robopilot/command');
+      advertise('/robopilot/goal');
+
       // Auto-subscribe to required topics
       _subscribe('/robopilot/scan');
       _subscribe('/robopilot/map');
@@ -49,6 +58,21 @@ class RosBridgeService {
     } catch (e) {
       _handleDisconnect();
     }
+  }
+
+  /// Annonce un topic auprès de rosbridge avec le type std_msgs/msg/String.
+  /// Le topic est toujours enregistré dans [advertisedTopics] (utile aux tests);
+  /// le paquet est envoyé sur le WebSocket seulement si la connexion est ouverte.
+  void advertise(String topic) {
+    advertisedTopics.add(topic);
+    if (_channel == null || !_isConnected) return;
+
+    final packet = {
+      'op': 'advertise',
+      'topic': topic,
+      'type': 'std_msgs/msg/String',
+    };
+    _channel!.sink.add(jsonEncode(packet));
   }
 
   void disconnect() {
