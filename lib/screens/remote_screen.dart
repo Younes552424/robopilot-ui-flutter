@@ -1,483 +1,491 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
-import '../state/app_live_store.dart';
+import '../data/initial_data.dart';
+import '../services/simulated_lidar.dart';
 import '../state/robo_pilot_state.dart';
-import '../theme/app_theme.dart';
+import '../widgets/command_history_panel.dart';
+import '../widgets/direction_pad.dart';
+import '../widgets/lidar_radar.dart';
+import '../widgets/speed_control_card.dart';
+import '../widgets/status_badge.dart';
+import '../widgets/voice_command_panel.dart';
 
-class RemoteScreen extends StatelessWidget {
+/// Écran de télécommande interactive en simulation locale pour le robot sélectionné.
+class RemoteScreen extends StatefulWidget {
+  /// État partagé de la simulation RoboPilot UI.
   final RoboPilotState state;
 
+  /// Crée l'écran [RemoteScreen].
   const RemoteScreen({super.key, required this.state});
 
-  void _send(BuildContext context, String command) {
-    if (!AppLiveStore.instance.isConnected) {
-      playUiFeedback(alert: true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Robot déconnecté : reconnectez-le pour envoyer des commandes.',
-          ),
-        ),
-      );
-      return;
-    }
+  @override
+  State<RemoteScreen> createState() => _RemoteScreenState();
+}
 
-    if (command.toUpperCase() != 'STOP' && AppLiveStore.instance.battery <= 0) {
-      playUiFeedback(alert: true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Batterie épuisée (0%) : impossible d’avancer.'),
-        ),
-      );
-      return;
-    }
+class _RemoteScreenState extends State<RemoteScreen>
+    with WidgetsBindingObserver {
+  final SimulatedLidar _simulatedLidar = SimulatedLidar();
+  StreamSubscription<Map<String, dynamic>>? _scanSubscription;
+  Timer? _offlineCheckTimer;
+  Map<String, dynamic>? _scanData;
 
-    playUiFeedback(alert: command == 'STOP');
-    state.recordCommand(command);
-    AppLiveStore.instance.logCommand(command, source: 'Console');
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.state.addListener(_onStateChanged);
+    _updateSimulatedLidar();
+    _subscribeToScan();
+    _startOfflineCheckTimer();
   }
 
-  void _toggleTheme() {
-    appThemeMode.value = appThemeMode.value == ThemeMode.dark
-        ? ThemeMode.light
-        : ThemeMode.dark;
-    playUiFeedback();
+  void _onStateChanged() {
+    _updateSimulatedLidar();
+    _subscribeToScan();
+    setState(() {});
+  }
+
+  void _updateSimulatedLidar() {
+    if (widget.state.isRealMode) {
+      _simulatedLidar.stop();
+    } else {
+      _simulatedLidar.start();
+    }
+  }
+
+  void _subscribeToScan() {
+    _scanSubscription?.cancel();
+    final stream = widget.state.isRealMode
+        ? widget.state.rosBridge.scanStream
+        : _simulatedLidar.scanStream;
+    _scanSubscription = stream.listen((data) {
+      if (mounted) {
+        setState(() {
+          _scanData = data;
+        });
+      }
+    });
+  }
+
+  void _startOfflineCheckTimer() {
+    _offlineCheckTimer?.cancel();
+    _offlineCheckTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final state = widget.state;
+      if (state.isRealMode &&
+          state.rosBridge.isScanOffline &&
+          _scanData != null) {
+        setState(() {
+          _scanData = null;
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.state.removeListener(_onStateChanged);
+    _scanSubscription?.cancel();
+    _offlineCheckTimer?.cancel();
+    _simulatedLidar.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDark ? AppColors.darkSurface : AppColors.surface;
-    final textColor = isDark ? Colors.white : AppColors.textPrimary;
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final robot = widget.state.selectedRobot;
+    final Map<String, dynamic>? scanData = _scanData;
 
-    return ListenableBuilder(
-      listenable: Listenable.merge([state, AppLiveStore.instance]),
-      builder: (context, _) {
-        final connected = AppLiveStore.instance.isConnected;
-        final battery = AppLiveStore.instance.battery;
-        final speed = state.speed;
-        final ledColor = connected ? AppColors.accentBlue : AppColors.warning;
-        final batteryColor = battery > 25
-            ? AppColors.online
-            : AppColors.warning;
-
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('Console'),
-            actions: [
-              IconButton(
-                tooltip: 'Changer le thème',
-                onPressed: _toggleTheme,
-                icon: Icon(
-                  isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Télécommande'),
+        actions: [
+          IconButton(
+            tooltip: 'Paramètres',
+            icon: const Icon(Icons.tune),
+            onPressed: () => Navigator.of(context).pushNamed('/settings'),
+          ),
+          IconButton(
+            tooltip: 'Historique',
+            icon: const Icon(Icons.history),
+            onPressed: () => Navigator.of(context).pushNamed('/history'),
+          ),
+        ],
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _RobotSummaryCard(
+              robotName: robot.name,
+              robotId: robot.id,
+              battery: robot.battery,
+              isConnected: robot.isConnected,
+              speed: widget.state.speed,
+              safeMode: widget.state.safeMode,
+              isStopped: widget.state.isStopped,
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                TextButton(
+                  onPressed: () =>
+                      Navigator.of(context).pushNamed('/settings'),
+                  child: const Text('Paramètres'),
                 ),
-              ),
-              IconButton(
-                tooltip: connected ? 'Déconnecter' : 'Reconnecter',
-                onPressed: () {
-                  playUiFeedback(alert: connected);
-                  AppLiveStore.instance.setConnected(
-                    !connected,
-                    robotName:
-                        '${state.selectedRobot.name} ${state.selectedRobot.id}',
-                  );
-                },
-                icon: Icon(
-                  connected ? Icons.wifi_rounded : Icons.wifi_off_rounded,
-                  color: connected ? AppColors.online : AppColors.warning,
+                const SizedBox(width: 12),
+                TextButton(
+                  onPressed: () =>
+                      Navigator.of(context).pushNamed('/history'),
+                  child: const Text('Historique'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            DirectionPad(
+              isConnected: robot.isConnected,
+              isStopped: widget.state.isStopped,
+              isRealMode: widget.state.isRealMode,
+              onDirectionPressed: widget.state.recordCommand,
+              onDirectionRepublish: widget.state.publishCommand,
+              onStopPressed: () {
+                widget.state.recordCommand(stopDirection);
+                widget.state.publishCommand(stopDirection);
+              },
+              onResumePressed: widget.state.resume,
+            ),
+            const SizedBox(height: 14),
+            SpeedControlCard(
+              speed: widget.state.speed,
+              safeMode: widget.state.safeMode,
+              onSpeedChanged: widget.state.setSpeed,
+              onSafeModeChanged: widget.state.setSafeMode,
+            ),
+            const SizedBox(height: 14),
+            _LidarRadarSection(
+              scanData: scanData,
+              state: widget.state,
+            ),
+            const SizedBox(height: 14),
+            VoiceCommandPanel(
+              onExecuteVoiceCommand: widget.state.executeVoiceCommand,
+            ),
+            const SizedBox(height: 14),
+            CommandHistoryPanel(
+              lastCommand: widget.state.lastCommand,
+              commands: widget.state.commands,
+            ),
+            if (widget.state.statusMessage != null) ...[
+              const SizedBox(height: 14),
+              Container(
+                key: const ValueKey<String>('status-feedback-banner'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: colorScheme.errorContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  widget.state.statusMessage!,
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: colorScheme.onErrorContainer,
+                  ),
                 ),
               ),
             ],
-          ),
-          body: SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
-              child: Column(
-                children: [
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 26),
-                    decoration: BoxDecoration(
-                      color: cardColor,
-                      borderRadius: BorderRadius.circular(36),
-                      border: Border.all(
-                        color: isDark ? AppColors.darkBorder : AppColors.border,
-                        width: 1.5,
-                      ),
-                      boxShadow: isDark ? null : AppColors.softShadow,
-                    ),
-                    child: Column(
-                      children: [
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? AppColors.darkBg
-                                : AppColors.background,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: ledColor.withValues(alpha: 0.55),
-                              width: 1.5,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: ledColor.withValues(alpha: 0.22),
-                                blurRadius: 14,
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            children: [
-                              Container(
-                                width: 64,
-                                height: 4,
-                                decoration: BoxDecoration(
-                                  color: ledColor,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      connected
-                                          ? '${state.selectedRobot.name} · PRÊT'
-                                          : 'DÉCONNECTÉ',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 1,
-                                        color: ledColor,
-                                      ),
-                                    ),
-                                  ),
-                                  Text(
-                                    '$battery%',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                      color: batteryColor,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                        SizedBox(
-                          width: 248,
-                          height: 248,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Container(
-                                width: 236,
-                                height: 236,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: isDark
-                                      ? AppColors.darkBg
-                                      : AppColors.background,
-                                  border: Border.all(
-                                    color: isDark
-                                        ? AppColors.darkBorder
-                                        : AppColors.border,
-                                    width: 1.5,
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                top: 14,
-                                child: _ConsoleRoundButton(
-                                  icon: Icons.keyboard_arrow_up_rounded,
-                                  label: 'AV',
-                                  enabled: connected && battery > 0,
-                                  isDark: isDark,
-                                  onTap: () => _send(context, 'Avancer'),
-                                ),
-                              ),
-                              Positioned(
-                                bottom: 14,
-                                child: _ConsoleRoundButton(
-                                  icon: Icons.keyboard_arrow_down_rounded,
-                                  label: 'AR',
-                                  enabled: connected && battery > 0,
-                                  isDark: isDark,
-                                  onTap: () => _send(context, 'Reculer'),
-                                ),
-                              ),
-                              Positioned(
-                                left: 14,
-                                child: _ConsoleRoundButton(
-                                  icon: Icons.keyboard_arrow_left_rounded,
-                                  label: 'G',
-                                  enabled: connected && battery > 0,
-                                  isDark: isDark,
-                                  onTap: () => _send(context, 'Gauche'),
-                                ),
-                              ),
-                              Positioned(
-                                right: 14,
-                                child: _ConsoleRoundButton(
-                                  icon: Icons.keyboard_arrow_right_rounded,
-                                  label: 'D',
-                                  enabled: connected && battery > 0,
-                                  isDark: isDark,
-                                  onTap: () => _send(context, 'Droite'),
-                                ),
-                              ),
-                              Material(
-                                color: connected
-                                    ? AppColors.danger
-                                    : AppColors.textSecondary,
-                                shape: const CircleBorder(),
-                                elevation: connected ? 8 : 0,
-                                shadowColor: AppColors.danger.withValues(
-                                  alpha: 0.45,
-                                ),
-                                child: InkWell(
-                                  customBorder: const CircleBorder(),
-                                  onTap: connected
-                                      ? () => _send(context, 'STOP')
-                                      : null,
-                                  child: const SizedBox(
-                                    width: 80,
-                                    height: 80,
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(
-                                          Icons.stop_rounded,
-                                          color: Colors.white,
-                                          size: 28,
-                                        ),
-                                        Text(
-                                          'STOP',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w800,
-                                            letterSpacing: 1,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
-                    decoration: BoxDecoration(
-                      color: cardColor,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: isDark ? AppColors.darkBorder : AppColors.border,
-                      ),
-                      boxShadow: isDark ? null : AppColors.softShadow,
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(
-                                  Icons.speed_rounded,
-                                  color: isDark ? Colors.white : AppColors.navy,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'Vitesse',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: textColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Text(
-                              '$speed%',
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.accentBlue,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Slider(
-                          value: speed.toDouble().clamp(0, 100),
-                          min: 0,
-                          max: 100,
-                          activeColor: AppColors.accentBlue,
-                          onChanged: connected
-                              ? (v) => state.setSpeed(v.round())
-                              : null,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  InkWell(
-                    onTap: () {
-                      playUiFeedback();
-                      Navigator.pushNamed(context, '/voice');
-                    },
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 14,
-                      ),
-                      decoration: BoxDecoration(
-                        color: cardColor,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: isDark
-                              ? AppColors.darkBorder
-                              : AppColors.border,
-                        ),
-                        boxShadow: isDark ? null : AppColors.softShadow,
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? AppColors.darkSoft
-                                  : AppColors.softBlue,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              Icons.mic_rounded,
-                              color: isDark ? Colors.white : AppColors.navy,
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Commande vocale',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: textColor,
-                                  ),
-                                ),
-                                const Text(
-                                  'Appuyer pour parler au robot',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Icon(
-                            Icons.graphic_eq_rounded,
-                            color: AppColors.accentBlue,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+          ],
+        ),
+      ),
     );
   }
 }
 
-class _ConsoleRoundButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool enabled;
-  final bool isDark;
-  final VoidCallback onTap;
+/// Widget affichant le radar LiDAR selon le mode (Simulation / Réel).
+class _LidarRadarSection extends StatelessWidget {
+  final Map<String, dynamic>? scanData;
+  final RoboPilotState state;
 
-  const _ConsoleRoundButton({
-    required this.icon,
-    required this.label,
-    required this.enabled,
-    required this.isDark,
-    required this.onTap,
+  const _LidarRadarSection({
+    required this.scanData,
+    required this.state,
   });
 
   @override
   Widget build(BuildContext context) {
-    final bgColor = isDark ? AppColors.darkSoft : AppColors.surface;
-    final fgColor = isDark ? Colors.white : AppColors.navy;
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
 
-    return Material(
-      color: bgColor,
-      shape: const CircleBorder(),
-      elevation: enabled ? 5 : 0,
-      shadowColor: AppColors.navy.withValues(alpha: 0.25),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: enabled ? onTap : null,
-        child: Container(
-          width: 60,
-          height: 60,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: enabled
-                  ? (isDark ? AppColors.darkBorder : AppColors.haloBlue)
-                  : Colors.transparent,
-              width: 1.5,
-            ),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 26,
-                color: enabled ? fgColor : AppColors.textSecondary,
+    final bool simulationMode = !state.isRealMode;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Radar LiDAR',
+              style: textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: colorScheme.onSurfaceVariant,
               ),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w800,
-                  color: enabled
-                      ? AppColors.accentBlue
-                      : AppColors.textSecondary,
+            ),
+            Text(
+              simulationMode ? 'Données simulées' : 'Mode Réel (ROS 2)',
+              style: textTheme.bodySmall?.copyWith(
+                color: simulationMode
+                    ? Colors.amber.shade400
+                    : Colors.teal.shade400,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        LidarRadar(
+          scanData: scanData,
+          isOffline: state.isRealMode ? state.rosBridge.isScanOffline : false,
+          offlineMessage: 'En attente du LiDAR…',
+        ),
+        const SizedBox(height: 8),
+        if (scanData != null)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              finalTextBlock(
+                front: scanData!['front'],
+                blocked: scanData!['blocked'],
+                textTheme: textTheme,
+                colorScheme: colorScheme,
+              ),
+              if (scanData!['blocked'] == true)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.warning, color: Colors.red, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Obstacle détecté (protection obstacles inactive)',
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: Colors.red,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+Widget finalTextBlock({
+  required dynamic front,
+  required dynamic blocked,
+  required TextTheme textTheme,
+  required ColorScheme colorScheme,
+}) {
+  return Text(
+    'Distance frontale : ${_formatDistance(front)} m',
+    style: textTheme.bodyMedium?.copyWith(
+      fontWeight: FontWeight.w600,
+      color: blocked == true ? Colors.red.shade400 : colorScheme.onSurface,
+    ),
+  );
+}
+
+String _formatDistance(dynamic value) {
+  if (value == null) return '—';
+  final n = value as num?;
+  if (n == null) return '—';
+  return n.toStringAsFixed(2);
+}
+
+class _RobotSummaryCard extends StatelessWidget {
+  final String robotName;
+  final String robotId;
+  final int battery;
+  final bool isConnected;
+  final int speed;
+  final bool safeMode;
+  final bool isStopped;
+
+  const _RobotSummaryCard({
+    required this.robotName,
+    required this.robotId,
+    required this.battery,
+    required this.isConnected,
+    required this.speed,
+    required this.safeMode,
+    required this.isStopped,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final batteryColor = battery >= 60
+        ? Colors.teal.shade700
+        : (battery >= 30 ? Colors.orange.shade800 : Colors.red.shade700);
+
+    return Card(
+      elevation: 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colorScheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: colorScheme.primaryContainer,
+                  foregroundColor: colorScheme.onPrimaryContainer,
+                  child: const Icon(Icons.smart_toy_outlined),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        robotName,
+                        style: textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        'Identifiant : $robotId',
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                StatusBadge(
+                  label: isConnected ? 'Connecté' : 'Déconnecté',
+                  icon: isConnected ? Icons.wifi : Icons.wifi_off,
+                  color: isConnected
+                      ? Colors.green.shade700
+                      : Colors.grey.shade700,
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      key: const ValueKey<String>('battery-progress'),
+                      value: battery / 100,
+                      minHeight: 8,
+                      color: batteryColor,
+                      backgroundColor: colorScheme.surfaceContainerHighest,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                StatusBadge(
+                  label: 'Batterie : $battery %',
+                  icon: Icons.battery_std,
+                  color: batteryColor,
+                ),
+              ],
+            ),
+            if (battery <= RoboPilotState.lowBatteryThreshold) ...[
+              const SizedBox(height: 12),
+              Container(
+                key: const ValueKey<String>('remote-low-battery-alert'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: colorScheme.errorContainer.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      color: colorScheme.error,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Alerte batterie faible ($battery %) : recharge simulée recommandée.',
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
-          ),
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                StatusBadge(
+                  label: 'Vitesse : $speed %',
+                  icon: Icons.speed,
+                  color: colorScheme.primary,
+                ),
+                StatusBadge(
+                  label: safeMode
+                      ? 'Mode prudent : Actif (max 40 %)'
+                      : 'Mode prudent : Inactif',
+                  icon: Icons.shield_outlined,
+                  color: safeMode
+                      ? Colors.amber.shade900
+                      : Colors.blueGrey.shade700,
+                ),
+                StatusBadge(
+                  label: isStopped
+                      ? 'Arrêt local : Actif'
+                      : 'Arrêt local : Inactif',
+                  icon: isStopped
+                      ? Icons.pause_circle_outline
+                      : Icons.play_circle_outline,
+                  color: isStopped
+                      ? Colors.red.shade700
+                      : Colors.green.shade700,
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
