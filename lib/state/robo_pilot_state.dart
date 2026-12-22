@@ -113,6 +113,7 @@ class RoboPilotState extends ChangeNotifier {
   String get rosHost => _rosHost;
   int get rosPort => _rosPort;
   bool get rosConnected => _rosConnected;
+  RosBridgeService get rosBridge => _rosBridge;
 
   bool get isSelectedRobotLowBattery =>
       selectedRobot.battery <= lowBatteryThreshold;
@@ -500,7 +501,12 @@ class RoboPilotState extends ChangeNotifier {
 
     _updateRobot(currentRobot.copyWith(battery: nextBattery));
 
-    _statusMessage = 'Commande simulée enregistrée.';
+    if (nextBattery <= lowBatteryThreshold) {
+      _statusMessage =
+          'Batterie faible ($nextBattery %) : recharge simulée recommandée.';
+    } else {
+      _statusMessage = 'Commande simulée enregistrée.';
+    }
 
     notifyListeners();
     return true;

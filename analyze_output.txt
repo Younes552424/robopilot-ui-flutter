@@ -1,0 +1,12 @@
+﻿Analyzing robopilot-ui-flutter...                               
+
+  error - Undefined name '_isScanOffline'. Try correcting the name to one that is defined, or defining the name - lib\screens\remote_screen.dart:82:11 - undefined_identifier
+   info - Type could be non-nullable. Try changing the type to be non-nullable - lib\screens\remote_screen.dart:102:18 - unnecessary_nullable_for_final_variable_declarations
+
+flutter.bat : 2 issues found. (ran in 19.4s)
+Au caractère Ligne:1 : 642
++ ... ilot-ui-flutter"; & flutter analyze > analyze_output.txt 2>&1; cat an ...
++                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (2 issues found. (ran in 19.4s):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
