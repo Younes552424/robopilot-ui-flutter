@@ -32,3 +32,14 @@ flutter run
   - Vitesse bornée dans `[0, 100] %` et plafonnée à `40 %` lorsque le mode prudent (`safeMode`) est actif.
   - Blocage de l'enregistrement des commandes directionnelles lorsque `isStopped == true` ou `isConnected == false`, avec message d'état explicite et sans mention d'envoi réel au robot.
   - Décrémentation de `-1 %` de batterie (bornée à `0 %`) après chaque commande directionnelle valide et affichage d'un avertissement dès `<= 20 %`.
+
+### 3. Radar LiDAR
+
+Le Radar LiDAR s'affiche sur l'écran Télécommande (`lib/screens/remote_screen.dart`) et affiche les données du scan en temps réel :
+
+- **`lib/services/lidar_geometry.dart`** : fonction pure Dart `binToCanvasAngle(int binIndex, int totalBins)` qui convertit un index de bille LiDAR en angle de canevas. Le bin 0 est orienté vers le haut (devant), les billes tournent dans le sens anti-horaire (bin 9 = gauche, bin 18 = bas, bin 27 = droite).
+- **`lib/services/simulated_lidar.dart`** : classe `SimulatedLidar` avec un `StreamController` générant des scans de 36 billes toutes les 200 ms, avec démarrage/arrêt via `start()`/`stop()` et libération via `dispose()`. Le timer ne tourne que tant que l'écran Télécommande est ouvert.
+- **`lib/widgets/lidar_radar.dart`** : widget `LidarRadar` (`CustomPainter`) dessinant les cercles de portée, les axes en croix, les arcs de secteur et la mise en évidence rouge des obstacles à moins de 0,5 m.
+- **Règles d'affichage** : en mode Simulation, seules les données simulées sont affichées (jamais en mode Réel). En mode Réel, seules les vraies données `/robopilot/scan` s'affichent, avec "En attente du LiDAR…" si aucun scan n'est arrivé, et "LiDAR hors ligne (protection obstacles inactive)" si aucun scan n'arrive pendant 2 s. Aucune donnée simulée n'influence la logique de commande.
+
+Tests : `test/lidar_geometry_test.dart` et `test/simulated_lidar_test.dart` couvrent la conversion des billes et l'émission/arrêt des scans simulés.
