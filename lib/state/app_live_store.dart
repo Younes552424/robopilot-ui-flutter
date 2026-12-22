@@ -93,7 +93,6 @@ class LiveNotificationEntry {
     this.read = false,
   });
 
-  // Getters attendus par notifications_screen.dart
   String get message => body;
   String get moroccoTime => time;
   Color get color =>
@@ -109,6 +108,8 @@ class LiveNotificationEntry {
         return Icons.stop_rounded;
       case 'route':
         return Icons.route_rounded;
+      case 'battery':
+        return Icons.battery_alert_rounded;
       default:
         return Icons.notifications_rounded;
     }
@@ -151,20 +152,23 @@ class AppLiveStore extends ChangeNotifier {
   static const String _kHistoryKey = 'robopilot_history';
   static const String _kNotifsKey = 'robopilot_notifications';
   static const String _kConnectedKey = 'robopilot_connected';
+  static const String _kBatteryKey = 'robopilot_battery';
 
   bool _isConnected = true;
+  int _battery = 100;
   final List<LiveHistoryEntry> _history = [];
   final List<LiveNotificationEntry> _notifications = [];
 
   bool get isConnected => _isConnected;
+  int get battery => _battery;
   List<LiveHistoryEntry> get history => List.unmodifiable(_history);
   List<LiveNotificationEntry> get notifications =>
       List.unmodifiable(_notifications);
 
-  /// Charge toutes les données enregistrées au démarrage de l'application.
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     _isConnected = prefs.getBool(_kConnectedKey) ?? true;
+    _battery = (prefs.getInt(_kBatteryKey) ?? 100).clamp(0, 100);
 
     final rawHistory = prefs.getString(_kHistoryKey);
     if (rawHistory != null && rawHistory.isNotEmpty) {
@@ -196,6 +200,7 @@ class AppLiveStore extends ChangeNotifier {
   Future<void> _save() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kConnectedKey, _isConnected);
+    await prefs.setInt(_kBatteryKey, _battery);
     await prefs.setString(
       _kHistoryKey,
       jsonEncode(_history.map((e) => e.toJson()).toList()),
@@ -207,7 +212,7 @@ class AppLiveStore extends ChangeNotifier {
   }
 
   (String, String) _moroccoNow() {
-    final now = DateTime.now().toUtc().add(const Duration(hours: 1));
+    final now = DateTime.now().toUtc();
     String two(int n) => n.toString().padLeft(2, '0');
     final date = '${two(now.day)}/${two(now.month)}/${now.year}';
     final time = '${two(now.hour)}:${two(now.minute)}';
@@ -223,6 +228,12 @@ class AppLiveStore extends ChangeNotifier {
     if (lower.contains('stop')) return 'stop';
     if (lower.contains('trajectoire')) return 'route';
     return 'history';
+  }
+
+  void setBattery(int value) {
+    _battery = value.clamp(0, 100);
+    notifyListeners();
+    _save();
   }
 
   void setConnected(bool value, {String? robotName}) {
@@ -263,6 +274,22 @@ class AppLiveStore extends ChangeNotifier {
   void logCommand(String command, {required String source}) {
     final (date, time) = _moroccoNow();
     final isStop = command.toUpperCase() == 'STOP';
+
+    if (!isStop && _battery > 0) {
+      _battery = (_battery - 1).clamp(0, 100);
+      if (_battery == 20 || _battery == 10 || _battery == 5) {
+        _notifications.insert(
+          0,
+          LiveNotificationEntry(
+            title: 'Batterie faible ($_battery%)',
+            body: 'Pensez à recharger votre robot prochainement.',
+            time: '$date · $time',
+            iconKey: 'battery',
+            colorValue: AppColors.warning.toARGB32(),
+          ),
+        );
+      }
+    }
 
     _history.insert(
       0,
