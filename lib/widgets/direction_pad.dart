@@ -2,35 +2,17 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-/// Pavé directionnel ergonomique et bouton d'arrêt local (`STOP` / `Reprendre`).
-///
-/// En mode Réel, maintenir une touche directionnelle repousse la commande
-/// sur le réseau toutes les 150 ms (hold-to-resend). L'enregistrement local
-/// via [onDirectionPressed] n'a lieu qu'une seule fois par pression.
+import '../theme/app_theme.dart';
+
 class DirectionPad extends StatefulWidget {
-  /// Indique si le robot sélectionné est connecté dans la simulation.
   final bool isConnected;
-
-  /// Indique si l'état d'arrêt local est actif.
   final bool isStopped;
-
-  /// Indique si le mode Réel (ROS 2) est actif.
   final bool isRealMode;
-
-  /// Callback déclenché une seule fois lors d'un appui sur une direction autorisée.
   final ValueChanged<String> onDirectionPressed;
-
-  /// Callback appelé toutes les 150 ms tant qu'une direction est maintenue
-  /// (uniquement en mode Réel, republication réseau uniquement).
   final ValueChanged<String>? onDirectionRepublish;
-
-  /// Callback déclenché lors d'un appui sur le bouton central `STOP`.
   final VoidCallback onStopPressed;
-
-  /// Callback déclenché lors d'un appui sur le bouton `Reprendre`.
   final VoidCallback onResumePressed;
 
-  /// Crée le widget [DirectionPad].
   const DirectionPad({
     super.key,
     required this.isConnected,
@@ -49,33 +31,6 @@ class DirectionPad extends StatefulWidget {
 class _DirectionPadState extends State<DirectionPad> {
   bool get _canMove => widget.isConnected && !widget.isStopped;
 
-  Timer? _holdTimer;
-
-  void _startHold(String direction) {
-    // Enregistrement local une seule fois par pression.
-    widget.onDirectionPressed(direction);
-
-    // Republication réseau toutes les 150 ms en mode Réel.
-    if (!widget.isRealMode || widget.onDirectionRepublish == null) return;
-
-    _holdTimer?.cancel();
-    _holdTimer = Timer.periodic(
-      const Duration(milliseconds: 150),
-      (_) => widget.onDirectionRepublish!(direction),
-    );
-  }
-
-  void _stopHold() {
-    _holdTimer?.cancel();
-    _holdTimer = null;
-  }
-
-  @override
-  void dispose() {
-    _stopHold();
-    super.dispose();
-  }
-
   Widget _buildDirectionButton({
     required String label,
     required IconData icon,
@@ -85,7 +40,7 @@ class _DirectionPadState extends State<DirectionPad> {
       enabled: _canMove,
       label: label,
       icon: icon,
-      onPressed: () => _startHold(direction),
+      onPressed: () => widget.onDirectionPressed(direction),
       onHoldRepublish: widget.onDirectionRepublish != null && widget.isRealMode
           ? (dir) => widget.onDirectionRepublish!(dir)
           : null,
@@ -94,121 +49,154 @@ class _DirectionPadState extends State<DirectionPad> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colorScheme.outlineVariant),
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: AppColors.softShadow,
+        border: Border.all(color: AppColors.border),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Commandes directionnelles (simulation)',
-              style: textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (!widget.isConnected)
-              _NoticeBanner(
-                icon: Icons.wifi_off,
-                color: Colors.grey.shade800,
-                backgroundColor: colorScheme.surfaceContainerHighest,
-                message:
-                    'Robot déconnecté : les commandes directionnelles sont désactivées.',
-              )
-            else if (widget.isStopped)
-              _NoticeBanner(
-                icon: Icons.pause_circle_filled,
-                color: colorScheme.error,
-                backgroundColor: colorScheme.errorContainer.withValues(
-                  alpha: 0.45,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.softBlue,
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                message:
-                    'Arrêt local actif : appuyez sur Reprendre pour réactiver les directions.',
+                child: const Icon(
+                  Icons.gamepad_rounded,
+                  color: AppColors.navy,
+                  size: 18,
+                ),
               ),
-            if (!widget.isConnected || widget.isStopped) const SizedBox(height: 14),
-            Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildDirectionButton(
-                    label: 'Avancer',
-                    icon: Icons.arrow_upward,
-                    direction: 'Avancer',
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  widget.isRealMode
+                      ? 'Commandes directionnelles (mode réel)'
+                      : 'Commandes directionnelles (simulation)',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
                   ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    alignment: WrapAlignment.center,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      _buildDirectionButton(
-                        label: 'Gauche',
-                        icon: Icons.arrow_back,
-                        direction: 'Gauche',
-                      ),
-                      FilledButton.icon(
-                        key: const ValueKey<String>('stop-button'),
-                        onPressed: widget.isConnected ? widget.onStopPressed : null,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: colorScheme.error,
-                          foregroundColor: colorScheme.onError,
-                          minimumSize: const Size(112, 52),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        icon: const Icon(Icons.stop_circle_outlined),
-                        label: const Text(
-                          'STOP',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      _buildDirectionButton(
-                        label: 'Droite',
-                        icon: Icons.arrow_forward,
-                        direction: 'Droite',
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _buildDirectionButton(
-                    label: 'Reculer',
-                    icon: Icons.arrow_downward,
-                    direction: 'Reculer',
-                  ),
-                ],
-              ),
-            ),
-            if (widget.isStopped) ...[
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                key: const ValueKey<String>('resume-button'),
-                onPressed: widget.isConnected ? widget.onResumePressed : null,
-                icon: const Icon(Icons.play_arrow),
-                label: const Text('Reprendre'),
+                ),
               ),
             ],
+          ),
+          const SizedBox(height: 14),
+          if (!widget.isConnected)
+            const _NoticeBanner(
+              icon: Icons.wifi_off_rounded,
+              color: AppColors.textSecondary,
+              backgroundColor: AppColors.background,
+              message: 'Robot déconnecté : les commandes directionnelles sont désactivées.',
+            )
+          else if (widget.isStopped)
+            _NoticeBanner(
+              icon: Icons.pause_circle_filled_rounded,
+              color: AppColors.warning,
+              backgroundColor: AppColors.warning.withValues(alpha: 0.12),
+              message: 'Arrêt local actif : appuyez sur Reprendre pour réactiver les directions.',
+            ),
+          if (!widget.isConnected || widget.isStopped)
+            const SizedBox(height: 14),
+          Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildDirectionButton(
+                  label: 'Avancer',
+                  icon: Icons.arrow_upward_rounded,
+                  direction: 'Avancer',
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _buildDirectionButton(
+                      label: 'Gauche',
+                      icon: Icons.arrow_back_rounded,
+                      direction: 'Gauche',
+                    ),
+                    FilledButton.icon(
+                      key: const ValueKey<String>('stop-button'),
+                      onPressed: widget.isConnected
+                          ? widget.onStopPressed
+                          : null,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.navy,
+                        foregroundColor: Colors.white,
+                        disabledBackgroundColor: AppColors.border,
+                        disabledForegroundColor: AppColors.textSecondary,
+                        minimumSize: const Size(112, 52),
+                        elevation: 2,
+                        shadowColor: AppColors.accentBlue.withValues(
+                          alpha: 0.35,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      icon: const Icon(Icons.stop_circle_outlined),
+                      label: const Text(
+                        'STOP',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                    ),
+                    _buildDirectionButton(
+                      label: 'Droite',
+                      icon: Icons.arrow_forward_rounded,
+                      direction: 'Droite',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                _buildDirectionButton(
+                  label: 'Reculer',
+                  icon: Icons.arrow_downward_rounded,
+                  direction: 'Reculer',
+                ),
+              ],
+            ),
+          ),
+          if (widget.isStopped) ...[
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              key: const ValueKey<String>('resume-button'),
+              onPressed: widget.isConnected ? widget.onResumePressed : null,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.accentBlue,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(double.infinity, 48),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text(
+                'Reprendre',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
 }
 
-/// Bouton directionnel avec support press-and-hold.
-///
-/// - `onPressed` est appelé une seule fois à l'appui (enregistrement local).
-/// - `onHoldRepublish` est appelé toutes les 150 ms tant que le doigt reste
-///   appuyé (republication réseau uniquement, mode Réel).
 class _HoldDirectionButton extends StatefulWidget {
   final bool enabled;
   final String label;
@@ -232,9 +220,7 @@ class _HoldDirectionButtonState extends State<_HoldDirectionButton> {
   Timer? _holdTimer;
 
   void _startHold() {
-    if (!widget.enabled) return;
-    widget.onPressed?.call();
-    if (widget.onHoldRepublish == null) return;
+    if (!widget.enabled || widget.onHoldRepublish == null) return;
 
     final label = widget.label;
     _holdTimer?.cancel();
@@ -265,13 +251,25 @@ class _HoldDirectionButtonState extends State<_HoldDirectionButton> {
         key: ValueKey<String>('direction-${widget.label}'),
         onPressed: widget.enabled ? widget.onPressed : null,
         style: FilledButton.styleFrom(
+          backgroundColor: AppColors.softBlue,
+          foregroundColor: AppColors.navy,
+          disabledBackgroundColor: AppColors.background,
+          disabledForegroundColor: AppColors.textSecondary.withValues(
+            alpha: 0.6,
+          ),
           minimumSize: const Size(116, 52),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: widget.enabled ? AppColors.haloBlue : AppColors.border,
+            ),
           ),
         ),
-        icon: Icon(widget.icon),
-        label: Text(widget.label),
+        icon: Icon(widget.icon, size: 20),
+        label: Text(
+          widget.label,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
       ),
     );
   }
@@ -297,6 +295,7 @@ class _NoticeBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: backgroundColor,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
       child: Row(
         children: [
@@ -305,10 +304,11 @@ class _NoticeBanner extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: color,
-                    fontWeight: FontWeight.w500,
-                  ),
+              style: TextStyle(
+                fontSize: 13,
+                color: color,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

@@ -84,11 +84,11 @@ class PlannerTheme {
 
   /// Tous les thèmes disponibles, pour le sélecteur d'interface.
   static List<PlannerTheme> get all => [
-        defaultTheme,
-        forestTheme,
-        desertTheme,
-        nightTheme,
-      ];
+    defaultTheme,
+    forestTheme,
+    desertTheme,
+    nightTheme,
+  ];
 
   String get label {
     if (this == defaultTheme) return 'Classique';
@@ -133,6 +133,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
 
   Cell? _start;
   Cell? _goal;
+
   /// Cases personnalisées (clé = cellule, valeur = propriétés : type + pente).
   /// Une case absente de la map est de l'herbe plate par défaut.
   final Map<Cell, TileProperties> _tiles = {};
@@ -203,7 +204,9 @@ class _PlannerScreenState extends State<PlannerScreen> {
       final row = random.nextInt(plannerGridSize);
       final col = random.nextInt(plannerGridSize);
       if (_isBorder(row, col)) continue;
-      _tiles[Cell(row, col)] = const TileProperties(terrain: TerrainType.forest);
+      _tiles[Cell(row, col)] = const TileProperties(
+        terrain: TerrainType.forest,
+      );
     }
 
     // Augmentation du nombre de pentes pour différencier rapidité et autonomie.
@@ -254,8 +257,10 @@ class _PlannerScreenState extends State<PlannerScreen> {
       });
     } else if (cell != _start && cell != _goal) {
       setState(() {
-        final current = _tiles[cell] ?? const TileProperties(terrain: TerrainType.grass);
-        final next = TerrainType.values[(current.terrain.index + 1) % TerrainType.values.length];
+        final current =
+            _tiles[cell] ?? const TileProperties(terrain: TerrainType.grass);
+        final next = TerrainType
+            .values[(current.terrain.index + 1) % TerrainType.values.length];
         _tiles[cell] = TileProperties(terrain: next, slope: current.slope);
         // On réinitialise les trajets si on modifie la carte.
         _suggestions = [];
@@ -273,7 +278,8 @@ class _PlannerScreenState extends State<PlannerScreen> {
     final cell = Cell(row, col);
     if (cell == _start || cell == _goal) return;
     setState(() {
-      final current = _tiles[cell] ?? const TileProperties(terrain: TerrainType.grass);
+      final current =
+          _tiles[cell] ?? const TileProperties(terrain: TerrainType.grass);
       final slopes = const [0.0, 0.5, 1.0, 1.5, 2.0];
       final idx = slopes.indexOf(current.slope);
       final nextSlope = slopes[(idx + 1) % slopes.length];
@@ -313,7 +319,8 @@ class _PlannerScreenState extends State<PlannerScreen> {
       if (suggestions.isEmpty) {
         _statusMessage = 'Aucun chemin trouvé.';
       } else {
-        _statusMessage = '${suggestions.length} trajet(s) trouvé(s). Choisissez-en un à lancer.';
+        _statusMessage =
+            '${suggestions.length} trajet(s) trouvé(s). Choisissez-en un à lancer.';
       }
     });
   }
@@ -325,7 +332,8 @@ class _PlannerScreenState extends State<PlannerScreen> {
       _path = suggestion.cells;
       _robotPos = _start;
       _stepIndex = 0;
-      _statusMessage = 'Trajet choisi : ${suggestion.label}. Appuyez sur Lancer.';
+      _statusMessage =
+          'Trajet choisi : ${suggestion.label}. Appuyez sur Lancer.';
     });
   }
 
@@ -334,7 +342,8 @@ class _PlannerScreenState extends State<PlannerScreen> {
     final cells = _selectedSuggestion?.cells;
     if (cells == null || cells.isEmpty) {
       setState(() {
-        _statusMessage = 'Aucun trajet choisi. Calculez et sélectionnez un trajet.';
+        _statusMessage =
+            'Aucun trajet choisi. Calculez et sélectionnez un trajet.';
       });
       return;
     }
@@ -342,8 +351,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
     if (!widget.state.canRecordDirectionalCommand) {
       setState(() {
         if (widget.state.isStopped) {
-          _statusMessage =
-              'Impossible de lancer : arrêt local actif. Appuyez sur Reprendre.';
+          _statusMessage = 'Impossible de lancer : arrêt local actif. Appuyez sur Reprendre.';
         } else {
           _statusMessage = 'Impossible de lancer : le robot est déconnecté.';
         }
@@ -464,17 +472,22 @@ class _PlannerScreenState extends State<PlannerScreen> {
           mainAxisSize: MainAxisSize.min,
           children: List.generate(plannerGridSize, (col) {
             final cell = Cell(row, col);
-            final tile = _tiles[cell] ?? const TileProperties(terrain: TerrainType.grass);
+            final tile =
+                _tiles[cell] ??
+                const TileProperties(terrain: TerrainType.grass);
             final gridCell = _GridCell(cell, tile);
             final elevated = _isCellElevated(cell);
-            final onPath = _path.contains(cell) &&
+            final onPath =
+                _path.contains(cell) &&
                 cell != _start &&
                 cell != _goal &&
                 cell != _robotPos;
 
             return GestureDetector(
               onTap: _isAnimating ? null : () => _onCellTapped(row, col),
-              onLongPress: _isAnimating ? null : () => _onCellLongPressed(row, col),
+              onLongPress: _isAnimating
+                  ? null
+                  : () => _onCellLongPressed(row, col),
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
@@ -486,7 +499,9 @@ class _PlannerScreenState extends State<PlannerScreen> {
                       color: _cellColor(tile),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+                        color: colorScheme.outlineVariant.withValues(
+                          alpha: 0.5,
+                        ),
                         width: 1,
                       ),
                       boxShadow: elevated
@@ -575,13 +590,27 @@ class _PlannerScreenState extends State<PlannerScreen> {
                 _legendItem(Icons.grass, 'Herbe (bon marché)', _theme.grass),
                 _legendItem(Icons.block, 'Mur (infranchissable)', _theme.wall),
                 _legendItem(
-                    Icons.water_drop, 'Eau (lente, coûteuse)', _theme.water),
+                  Icons.water_drop,
+                  'Eau (lente, coûteuse)',
+                  _theme.water,
+                ),
                 _legendItem(
-                    Icons.nature, 'Forêt (lente, coûteuse)', _theme.forest),
-                _legendItem(Icons.arrow_upward, 'Pente (↗ + coût)', Colors.amber),
+                  Icons.nature,
+                  'Forêt (lente, coûteuse)',
+                  _theme.forest,
+                ),
+                _legendItem(
+                  Icons.arrow_upward,
+                  'Pente (↗ + coût)',
+                  Colors.amber,
+                ),
                 _legendItem(Icons.play_circle_outline, 'Départ', _theme.start),
                 _legendItem(Icons.location_on, 'But', _theme.goal),
-                _legendItem(Icons.smart_toy_outlined, 'Position du robot', _theme.robot),
+                _legendItem(
+                  Icons.smart_toy_outlined,
+                  'Position du robot',
+                  _theme.robot,
+                ),
               ],
             ),
             const SizedBox(height: 8),
@@ -610,9 +639,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
             borderRadius: BorderRadius.circular(4),
             border: Border.all(color: const Color(0xFF9CA3AF), width: 0.5),
           ),
-          child: Center(
-            child: Icon(icon, size: 12, color: Colors.white),
-          ),
+          child: Center(child: Icon(icon, size: 12, color: Colors.white)),
         ),
         const SizedBox(width: 6),
         Text(label, style: const TextStyle(fontSize: 13)),
@@ -700,21 +727,22 @@ class _PlannerScreenState extends State<PlannerScreen> {
           IconButton(
             tooltip: 'Carte aléatoire',
             icon: const Icon(Icons.shuffle),
-            onPressed: _isAnimating ? null : () {
-              _generateRandomMap();
-              setState(() {
-                _start = null;
-                _goal = null;
-                _tiles.clear();
-                _path = [];
-                _suggestions = [];
-                _selectedSuggestion = null;
-                _robotPos = null;
-                _stepIndex = 0;
-                _statusMessage =
-                    'Nouvelle carte aléatoire. Définissez le départ et le but.';
-              });
-            },
+            onPressed: _isAnimating
+                ? null
+                : () {
+                    _generateRandomMap();
+                    setState(() {
+                      _start = null;
+                      _goal = null;
+                      _tiles.clear();
+                      _path = [];
+                      _suggestions = [];
+                      _selectedSuggestion = null;
+                      _robotPos = null;
+                      _stepIndex = 0;
+                      _statusMessage = 'Nouvelle carte aléatoire. Définissez le départ et le but.';
+                    });
+                  },
           ),
         ],
       ),
@@ -799,10 +827,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                     Icon(Icons.info_outline, color: colorScheme.primary),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(
-                        _statusMessage!,
-                        style: textTheme.bodyMedium,
-                      ),
+                      child: Text(_statusMessage!, style: textTheme.bodyMedium),
                     ),
                   ],
                 ),
@@ -869,9 +894,11 @@ class _PlannerScreenState extends State<PlannerScreen> {
                   child: FilledButton.icon(
                     onPressed: _isAnimating ? null : _launch,
                     icon: const Icon(Icons.play_arrow),
-                    label: Text(_selectedSuggestion == null
-                        ? 'Lancer'
-                        : 'Lancer le trajet choisi'),
+                    label: Text(
+                      _selectedSuggestion == null
+                          ? 'Lancer'
+                          : 'Lancer le trajet choisi',
+                    ),
                   ),
                 ),
               ],
@@ -950,10 +977,7 @@ class _SuggestionCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 6),
-            Text(
-              suggestion.detail,
-              style: const TextStyle(fontSize: 13),
-            ),
+            Text(suggestion.detail, style: const TextStyle(fontSize: 13)),
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerRight,

@@ -1,201 +1,400 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/initial_data.dart';
+import '../state/app_live_store.dart';
 import '../state/robo_pilot_state.dart';
-import '../widgets/command_history_panel.dart';
-import '../widgets/direction_pad.dart';
-import '../widgets/speed_control_card.dart';
-import '../widgets/status_badge.dart';
-import '../widgets/voice_command_panel.dart';
+import '../theme/app_theme.dart';
 
-/// Écran de télécommande interactive en simulation locale pour le robot sélectionné.
-class RemoteScreen extends StatefulWidget {
-  /// État partagé de la simulation RoboPilot UI.
+class RemoteScreen extends StatelessWidget {
   final RoboPilotState state;
 
-  /// Crée l'écran [RemoteScreen].
   const RemoteScreen({super.key, required this.state});
 
-  @override
-  State<RemoteScreen> createState() => _RemoteScreenState();
-}
-
-class _RemoteScreenState extends State<RemoteScreen>
-    with WidgetsBindingObserver {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  /// Sécurité quand l'app passe en arrière-plan ou devient inactive :
-  /// ne jamais envoyer un vrai STOP (le node robot le maintient jusqu'à
-  /// Reprendre). On maintient la dernière direction à vitesse 0 et on
-  /// annule le but ROS en cours. S'il n'y a pas encore eu de commande
-  /// directionnelle, on ne publie qu'une annulation de but (pas de STOP).
-  void _onAppLifecyclePausedOrInactive() {
-    final lastDirection = widget.state.lastCommand?.direction;
-    if (lastDirection != null) {
-      widget.state.publishCommand(lastDirection, speed: 0);
+  void _send(BuildContext context, String command) {
+    if (!AppLiveStore.instance.isConnected) {
+      playUiFeedback(alert: true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Robot déconnecté : reconnectez-le pour envoyer des commandes.',
+          ),
+        ),
+      );
+      return;
     }
-    widget.state.cancelGoal();
+    playUiFeedback(alert: command == 'STOP');
+    state.recordCommand(command);
+    AppLiveStore.instance.logCommand(command, source: 'Console');
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    switch (state) {
-      case AppLifecycleState.paused:
-      case AppLifecycleState.inactive:
-        _onAppLifecyclePausedOrInactive();
-      case AppLifecycleState.resumed:
-      case AppLifecycleState.detached:
-      case AppLifecycleState.hidden:
-        break;
-    }
+  void _toggleTheme() {
+    appThemeMode.value = appThemeMode.value == ThemeMode.dark
+        ? ThemeMode.light
+        : ThemeMode.dark;
+    playUiFeedback();
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = widget.state;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardColor = isDark ? AppColors.darkSurface : AppColors.surface;
+    final textColor = isDark ? Colors.white : AppColors.textPrimary;
+
     return ListenableBuilder(
-      listenable: state,
+      listenable: Listenable.merge([state, AppLiveStore.instance]),
       builder: (context, _) {
-        final robot = state.selectedRobot;
-        final colorScheme = Theme.of(context).colorScheme;
-        final textTheme = Theme.of(context).textTheme;
+        final connected = AppLiveStore.instance.isConnected;
+        final speed = state.speed;
+        final ledColor = connected ? AppColors.accentBlue : AppColors.warning;
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Télécommande'),
+            title: const Text('Console'),
             actions: [
               IconButton(
-                tooltip: 'Paramètres',
-                icon: const Icon(Icons.tune),
-                onPressed: () => Navigator.of(context).pushNamed('/settings'),
+                tooltip: 'Changer le thème',
+                onPressed: _toggleTheme,
+                icon: Icon(
+                  isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                ),
               ),
               IconButton(
-                tooltip: 'Historique',
-                icon: const Icon(Icons.history),
-                onPressed: () => Navigator.of(context).pushNamed('/history'),
+                tooltip: connected ? 'Déconnecter' : 'Reconnecter',
+                onPressed: () {
+                  playUiFeedback(alert: connected);
+                  AppLiveStore.instance.setConnected(
+                    !connected,
+                    robotName:
+                        '${state.selectedRobot.name} ${state.selectedRobot.id}',
+                  );
+                },
+                icon: Icon(
+                  connected ? Icons.wifi_rounded : Icons.wifi_off_rounded,
+                  color: connected ? AppColors.online : AppColors.warning,
+                ),
               ),
             ],
           ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _RobotSummaryCard(
-                  robotName: robot.name,
-                  robotId: robot.id,
-                  battery: robot.battery,
-                  isConnected: robot.isConnected,
-                  speed: state.speed,
-                  safeMode: state.safeMode,
-                  isStopped: state.isStopped,
-                ),
-                const SizedBox(height: 14),
-                DirectionPad(
-                  isConnected: robot.isConnected,
-                  isStopped: state.isStopped,
-                  isRealMode: state.isRealMode,
-                  onDirectionPressed: state.recordCommand,
-                  onDirectionRepublish: state.publishCommand,
-                  onStopPressed: () {
-                    state.recordCommand(stopDirection);
-                    state.publishCommand(stopDirection);
-                  },
-                  onResumePressed: state.resume,
-                ),
-                const SizedBox(height: 14),
-                SpeedControlCard(
-                  speed: state.speed,
-                  safeMode: state.safeMode,
-                  onSpeedChanged: state.setSpeed,
-                  onSafeModeChanged: state.setSafeMode,
-                ),
-                const SizedBox(height: 14),
-                VoiceCommandPanel(
-                  onExecuteVoiceCommand: state.executeVoiceCommand,
-                ),
-                if (state.statusMessage != null) ...[
-                  const SizedBox(height: 14),
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+              child: Column(
+                children: [
                   Container(
-                    key: const ValueKey<String>('status-feedback-banner'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 26),
                     decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: colorScheme.outlineVariant),
+                      color: cardColor,
+                      borderRadius: BorderRadius.circular(36),
+                      border: Border.all(
+                        color: isDark ? AppColors.darkBorder : AppColors.border,
+                        width: 1.5,
+                      ),
+                      boxShadow: isDark ? null : AppColors.softShadow,
                     ),
-                    child: Row(
+                    child: Column(
                       children: [
-                        Icon(Icons.info_outline, color: colorScheme.primary),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            state.statusMessage!,
-                            style: textTheme.bodyMedium,
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? AppColors.darkBg
+                                : AppColors.background,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: ledColor.withValues(alpha: 0.55),
+                              width: 1.5,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: ledColor.withValues(alpha: 0.22),
+                                blurRadius: 14,
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            children: [
+                              Container(
+                                width: 64,
+                                height: 4,
+                                decoration: BoxDecoration(
+                                  color: ledColor,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      connected
+                                          ? '${state.selectedRobot.name} · PRÊT'
+                                          : 'DÉCONNECTÉ',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 1,
+                                        color: ledColor,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${state.selectedRobot.battery}%',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.online,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        SizedBox(
+                          width: 248,
+                          height: 248,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Container(
+                                width: 236,
+                                height: 236,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: isDark
+                                      ? AppColors.darkBg
+                                      : AppColors.background,
+                                  border: Border.all(
+                                    color: isDark
+                                        ? AppColors.darkBorder
+                                        : AppColors.border,
+                                    width: 1.5,
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                top: 14,
+                                child: _ConsoleRoundButton(
+                                  icon: Icons.keyboard_arrow_up_rounded,
+                                  label: 'AV',
+                                  enabled: connected,
+                                  isDark: isDark,
+                                  onTap: () => _send(context, 'Avancer'),
+                                ),
+                              ),
+                              Positioned(
+                                bottom: 14,
+                                child: _ConsoleRoundButton(
+                                  icon: Icons.keyboard_arrow_down_rounded,
+                                  label: 'AR',
+                                  enabled: connected,
+                                  isDark: isDark,
+                                  onTap: () => _send(context, 'Reculer'),
+                                ),
+                              ),
+                              Positioned(
+                                left: 14,
+                                child: _ConsoleRoundButton(
+                                  icon: Icons.keyboard_arrow_left_rounded,
+                                  label: 'G',
+                                  enabled: connected,
+                                  isDark: isDark,
+                                  onTap: () => _send(context, 'Gauche'),
+                                ),
+                              ),
+                              Positioned(
+                                right: 14,
+                                child: _ConsoleRoundButton(
+                                  icon: Icons.keyboard_arrow_right_rounded,
+                                  label: 'D',
+                                  enabled: connected,
+                                  isDark: isDark,
+                                  onTap: () => _send(context, 'Droite'),
+                                ),
+                              ),
+                              Material(
+                                color: connected
+                                    ? AppColors.danger
+                                    : AppColors.textSecondary,
+                                shape: const CircleBorder(),
+                                elevation: connected ? 8 : 0,
+                                shadowColor: AppColors.danger.withValues(
+                                  alpha: 0.45,
+                                ),
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: connected
+                                      ? () => _send(context, 'STOP')
+                                      : null,
+                                  child: const SizedBox(
+                                    width: 80,
+                                    height: 80,
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          Icons.stop_rounded,
+                                          color: Colors.white,
+                                          size: 28,
+                                        ),
+                                        Text(
+                                          'STOP',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 1,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                ],
-                const SizedBox(height: 14),
-                CommandHistoryPanel(
-                  lastCommand: state.lastCommand,
-                  commands: state.commands,
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Raccourcis de navigation',
-                  style: textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurfaceVariant,
+                  const SizedBox(height: 18),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+                    decoration: BoxDecoration(
+                      color: cardColor,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isDark ? AppColors.darkBorder : AppColors.border,
+                      ),
+                      boxShadow: isDark ? null : AppColors.softShadow,
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.speed_rounded,
+                                  color: isDark ? Colors.white : AppColors.navy,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  'Vitesse',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: textColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Text(
+                              '$speed%',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.accentBlue,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Slider(
+                          value: speed.toDouble().clamp(0, 100),
+                          min: 0,
+                          max: 100,
+                          activeColor: AppColors.accentBlue,
+                          onChanged: connected
+                              ? (v) => state.setSpeed(v.round())
+                              : null,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () =>
-                            Navigator.of(context).pushNamed('/settings'),
-                        icon: const Icon(Icons.tune),
-                        label: const Text('Paramètres'),
+                  const SizedBox(height: 14),
+                  InkWell(
+                    onTap: () {
+                      playUiFeedback();
+                      Navigator.pushNamed(context, '/voice');
+                    },
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cardColor,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: isDark
+                              ? AppColors.darkBorder
+                              : AppColors.border,
+                        ),
+                        boxShadow: isDark ? null : AppColors.softShadow,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppColors.darkSoft
+                                  : AppColors.softBlue,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.mic_rounded,
+                              color: isDark ? Colors.white : AppColors.navy,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Commande vocale',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: textColor,
+                                  ),
+                                ),
+                                const Text(
+                                  'Appuyer pour parler au robot',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(
+                            Icons.graphic_eq_rounded,
+                            color: AppColors.accentBlue,
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () =>
-                            Navigator.of(context).pushNamed('/history'),
-                        icon: const Icon(Icons.history),
-                        label: const Text('Historique'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () =>
-                            Navigator.of(context).pushNamed('/planner'),
-                        icon: const Icon(Icons.route),
-                        label: const Text('Planificateur'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -204,171 +403,66 @@ class _RemoteScreenState extends State<RemoteScreen>
   }
 }
 
-class _RobotSummaryCard extends StatelessWidget {
-  final String robotName;
-  final String robotId;
-  final int battery;
-  final bool isConnected;
-  final int speed;
-  final bool safeMode;
-  final bool isStopped;
+class _ConsoleRoundButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool enabled;
+  final bool isDark;
+  final VoidCallback onTap;
 
-  const _RobotSummaryCard({
-    required this.robotName,
-    required this.robotId,
-    required this.battery,
-    required this.isConnected,
-    required this.speed,
-    required this.safeMode,
-    required this.isStopped,
+  const _ConsoleRoundButton({
+    required this.icon,
+    required this.label,
+    required this.enabled,
+    required this.isDark,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final batteryColor = battery >= 60
-        ? Colors.teal.shade700
-        : (battery >= 30 ? Colors.orange.shade800 : Colors.red.shade700);
+    final bgColor = isDark ? AppColors.darkSoft : AppColors.surface;
+    final fgColor = isDark ? Colors.white : AppColors.navy;
 
-    return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colorScheme.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: colorScheme.primaryContainer,
-                  foregroundColor: colorScheme.onPrimaryContainer,
-                  child: const Icon(Icons.smart_toy_outlined),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        robotName,
-                        style: textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        'Identifiant : $robotId',
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                StatusBadge(
-                  label: isConnected ? 'Connecté' : 'Déconnecté',
-                  icon: isConnected ? Icons.wifi : Icons.wifi_off,
-                  color: isConnected
-                      ? Colors.green.shade700
-                      : Colors.grey.shade700,
-                ),
-              ],
+    return Material(
+      color: bgColor,
+      shape: const CircleBorder(),
+      elevation: enabled ? 5 : 0,
+      shadowColor: AppColors.navy.withValues(alpha: 0.25),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: enabled ? onTap : null,
+        child: Container(
+          width: 60,
+          height: 60,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: enabled
+                  ? (isDark ? AppColors.darkBorder : AppColors.haloBlue)
+                  : Colors.transparent,
+              width: 1.5,
             ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: LinearProgressIndicator(
-                      key: const ValueKey<String>('battery-progress'),
-                      value: battery / 100,
-                      minHeight: 8,
-                      color: batteryColor,
-                      backgroundColor: colorScheme.surfaceContainerHighest,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                StatusBadge(
-                  label: 'Batterie : $battery %',
-                  icon: Icons.battery_std,
-                  color: batteryColor,
-                ),
-              ],
-            ),
-            if (battery <= RoboPilotState.lowBatteryThreshold) ...[
-              const SizedBox(height: 12),
-              Container(
-                key: const ValueKey<String>('remote-low-battery-alert'),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: colorScheme.errorContainer.withValues(alpha: 0.55),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.warning_amber_rounded,
-                      color: colorScheme.error,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Alerte batterie faible ($battery %) : recharge simulée recommandée.',
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.error,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 26,
+                color: enabled ? fgColor : AppColors.textSecondary,
+              ),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 9,
+                  fontWeight: FontWeight.w800,
+                  color: enabled
+                      ? AppColors.accentBlue
+                      : AppColors.textSecondary,
                 ),
               ),
             ],
-            const SizedBox(height: 14),
-            const Divider(height: 1),
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                StatusBadge(
-                  label: 'Vitesse : $speed %',
-                  icon: Icons.speed,
-                  color: colorScheme.primary,
-                ),
-                StatusBadge(
-                  label: safeMode
-                      ? 'Mode prudent : Actif (max 40 %)'
-                      : 'Mode prudent : Inactif',
-                  icon: Icons.shield_outlined,
-                  color: safeMode
-                      ? Colors.amber.shade900
-                      : Colors.blueGrey.shade700,
-                ),
-                StatusBadge(
-                  label: isStopped
-                      ? 'Arrêt local : Actif'
-                      : 'Arrêt local : Inactif',
-                  icon: isStopped
-                      ? Icons.pause_circle_outline
-                      : Icons.play_circle_outline,
-                  color: isStopped
-                      ? Colors.red.shade700
-                      : Colors.green.shade700,
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
     );

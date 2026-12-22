@@ -1,484 +1,312 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../state/robo_pilot_state.dart';
-import '../widgets/speed_control_card.dart';
-import '../widgets/status_badge.dart';
+import '../theme/app_theme.dart';
+import '../widgets/robopilot_bottom_nav.dart';
 
-/// Écran de paramètres locaux du robot sélectionné (nom, vitesse de départ, mode prudent).
 class SettingsScreen extends StatefulWidget {
-  /// État partagé de la simulation RoboPilot UI.
   final RoboPilotState state;
 
-  /// Crée l'écran [SettingsScreen].
-  const SettingsScreen({
-    super.key,
-    required this.state,
-  });
+  const SettingsScreen({super.key, required this.state});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-  late final TextEditingController _nameController;
-  late final TextEditingController _rosHostController;
-  late final TextEditingController _rosPortController;
-
-  late String _syncedRobotId;
-  late int _draftSpeed;
-  late bool _draftSafeMode;
-  String? _feedbackMessage;
-
-  @override
-  void initState() {
-    super.initState();
-    _nameController = TextEditingController();
-    _rosHostController = TextEditingController(text: widget.state.rosHost);
-    _rosPortController = TextEditingController(
-      text: widget.state.rosPort.toString(),
-    );
-    _syncDraftFromState(clearFeedback: false);
-  }
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _rosHostController.dispose();
-    _rosPortController.dispose();
-    super.dispose();
-  }
-
-  void _syncDraftFromState({bool clearFeedback = true}) {
-    final robot = widget.state.selectedRobot;
-    _syncedRobotId = robot.id;
-    _nameController.text = robot.name;
-    _draftSafeMode = widget.state.safeMode;
-    _draftSpeed = widget.state.speed;
-    if (clearFeedback) {
-      _feedbackMessage = null;
-    }
-  }
-
-  void _onSelectRobot(String robotId) {
-    widget.state.selectRobot(robotId);
-    setState(() {
-      _syncDraftFromState();
-    });
-    _formKey.currentState?.validate();
-  }
-
-  void _onSavePressed() {
-    final isValid = _formKey.currentState?.validate() ?? false;
-    if (!isValid) {
-      setState(() {
-        _feedbackMessage = null;
-      });
-      return;
-    }
-
-    widget.state.applySelectedRobotSettings(
-      name: _nameController.text,
-      speed: _draftSpeed,
-      safeMode: _draftSafeMode,
-    );
-
-    setState(() {
-      _syncDraftFromState(clearFeedback: false);
-      _feedbackMessage =
-          'Réglages locaux enregistrés pour ${widget.state.selectedRobot.name}.';
-    });
-  }
-
-  void _onResetPressed() {
-    widget.state.resetSelectedRobotSettings();
-    setState(() {
-      _syncDraftFromState(clearFeedback: false);
-      _feedbackMessage =
-          'Réglages initiaux rétablis pour ${widget.state.selectedRobot.name}.';
-    });
-    _formKey.currentState?.validate();
-  }
+  bool _notifications = true;
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.state,
-      builder: (context, _) {
-        final robot = widget.state.selectedRobot;
-        if (_syncedRobotId != robot.id) {
-          _syncDraftFromState(clearFeedback: false);
-        }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardColor = isDark ? AppColors.darkSurface : AppColors.surface;
 
-        final colorScheme = Theme.of(context).colorScheme;
-        final textTheme = Theme.of(context).textTheme;
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        widget.state,
+        appThemeMode,
+        appSoundEnabled,
+      ]),
+      builder: (context, _) {
+        final speed = widget.state.speed;
+        final currentMode = appThemeMode.value;
+        final soundOn = appSoundEnabled.value;
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Paramètres'),
+            leading: const Icon(Icons.settings_rounded),
+            title: const Text('Settings'),
+            centerTitle: false,
           ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Card(
-                    elevation: 1,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(color: colorScheme.outlineVariant),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            children: [
+              InkWell(
+                onTap: () {
+                  playUiFeedback();
+                  Navigator.pushNamed(context, '/profile');
+                },
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: isDark ? AppColors.darkBorder : AppColors.border,
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              CircleAvatar(
-                                backgroundColor: colorScheme.primaryContainer,
-                                foregroundColor: colorScheme.onPrimaryContainer,
-                                child: const Icon(Icons.smart_toy_outlined),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Robot sélectionné : ${robot.name} (${robot.id})',
-                                      style: textTheme.titleMedium?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'Vitesse active : ${widget.state.speed} % • '
-                                      'Mode prudent : ${widget.state.safeMode ? 'Actif' : 'Inactif'}',
-                                      style: textTheme.bodyMedium?.copyWith(
-                                        color: colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final candidate in widget.state.robots)
-                                ChoiceChip(
-                                  key: ValueKey<String>(
-                                    'settings-robot-chip-${candidate.id}',
-                                  ),
-                                  label: Text('${candidate.id} • ${candidate.name}'),
-                                  selected: candidate.id == robot.id,
-                                  onSelected: (_) =>
-                                      _onSelectRobot(candidate.id),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
+                    boxShadow: isDark ? null : AppColors.softShadow,
                   ),
-                  const SizedBox(height: 14),
-                  Card(
-                    elevation: 1,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(color: colorScheme.outlineVariant),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Identité du robot (simulation)',
-                            style: textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            key: const ValueKey<String>('robot-name-field'),
-                            controller: _nameController,
-                            textInputAction: TextInputAction.done,
-                            decoration: const InputDecoration(
-                              labelText: 'Nom du robot',
-                              hintText: 'Ex. LIMO Mini',
-                              border: OutlineInputBorder(),
-                              prefixIcon: Icon(Icons.badge_outlined),
-                            ),
-                            validator: (value) {
-                              final trimmed = value?.trim() ?? '';
-                              if (trimmed.isEmpty) {
-                                return 'Le nom du robot ne peut pas être vide.';
-                              }
-                              if (trimmed.length < 3) {
-                                return 'Le nom doit contenir au moins 3 caractères.';
-                              }
-                              return null;
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  SpeedControlCard(
-                    speed: _draftSpeed,
-                    safeMode: _draftSafeMode,
-                    onSpeedChanged: (requestedSpeed) {
-                      setState(() {
-                        _draftSpeed = RoboPilotState.normalizeSpeed(
-                          requestedSpeed,
-                          safeMode: _draftSafeMode,
-                        );
-                      });
-                    },
-                    onSafeModeChanged: (enabled) {
-                      setState(() {
-                        _draftSafeMode = enabled;
-                        _draftSpeed = RoboPilotState.normalizeSpeed(
-                          _draftSpeed,
-                          safeMode: enabled,
-                        );
-                      });
-                    },
-                  ),
-                  if (_feedbackMessage != null) ...[
-                    const SizedBox(height: 14),
-                    Container(
-                      key: const ValueKey<String>('settings-feedback-banner'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colorScheme.primaryContainer.withValues(
-                          alpha: 0.4,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: colorScheme.primary.withValues(alpha: 0.4),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.check_circle_outline,
-                            color: colorScheme.primary,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              _feedbackMessage!,
-                              style: textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  Row(
+                  child: const Row(
                     children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          key: const ValueKey<String>('reset-settings-button'),
-                          onPressed: _onResetPressed,
-                          icon: const Icon(Icons.restart_alt),
-                          label: const Text('Réinitialiser les réglages'),
+                      CircleAvatar(
+                        radius: 26,
+                        backgroundColor: AppColors.softBlue,
+                        child: Icon(
+                          Icons.person_rounded,
+                          color: AppColors.navy,
+                          size: 30,
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      SizedBox(width: 14),
                       Expanded(
-                        child: FilledButton.icon(
-                          key: const ValueKey<String>('save-settings-button'),
-                          onPressed: _onSavePressed,
-                          icon: const Icon(Icons.save_outlined),
-                          label: const Text('Enregistrer'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Card(
-                    elevation: 1,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(color: colorScheme.outlineVariant),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: SwitchListTile(
-                                  key: const ValueKey<String>(
-                                    'real-mode-switch',
-                                  ),
-                                  title: const Text('Mode Réel (ROS 2)'),
-                                  subtitle: const Text(
-                                    'Envoie les commandes sur le pont WebSocket ROS 2 '
-                                    'au lieu de la simulation locale.',
-                                  ),
-                                  value: widget.state.isRealMode,
-                                  onChanged: (enabled) {
-                                    widget.state.setRealMode(enabled);
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                flex: 3,
-                                child: TextFormField(
-                                  key: const ValueKey<String>(
-                                    'ros-host-field',
-                                  ),
-                                  controller: _rosHostController,
-                                  textInputAction: TextInputAction.next,
-                                  keyboardType: TextInputType.text,
-                                  decoration: const InputDecoration(
-                                    labelText: 'IP du robot (hôte)',
-                                    hintText: 'Ex. 192.168.1.42',
-                                    border: OutlineInputBorder(),
-                                    prefixIcon: Icon(Icons.router),
-                                  ),
-                                  validator: (value) {
-                                    final trimmed = value?.trim() ?? '';
-                                    if (trimmed.isEmpty) {
-                                      return 'L\'adresse IP est requise.';
-                                    }
-                                    return null;
-                                  },
-                                  onChanged: (_) {},
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                flex: 1,
-                                child: TextFormField(
-                                  key: const ValueKey<String>(
-                                    'ros-port-field',
-                                  ),
-                                  controller: _rosPortController,
-                                  textInputAction: TextInputAction.done,
-                                  keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Port',
-                                    hintText: '9090',
-                                    border: OutlineInputBorder(),
-                                  ),
-                                  validator: (value) {
-                                    final trimmed = value?.trim() ?? '';
-                                    if (trimmed.isEmpty) {
-                                      return 'Le port est requis.';
-                                    }
-                                    final port = int.tryParse(trimmed);
-                                    if (port == null || port < 1 || port > 65535) {
-                                      return 'Port invalide (1–65535).';
-                                    }
-                                    return null;
-                                  },
-                                  onChanged: (_) {},
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: OutlinedButton.icon(
-                              key: const ValueKey<String>(
-                                'apply-ros-config-button',
-                              ),
-                              onPressed: () {
-                                final isValid = _formKey.currentState?.validate()
-                                    ?? false;
-                                if (!isValid) return;
-                                widget.state.setRosConfig(
-                                  _rosHostController.text.trim(),
-                                  int.parse(_rosPortController.text.trim()),
-                                );
-                                setState(() {
-                                  _feedbackMessage =
-                                      'Configuration ROS 2 appliquée '
-                                      '(${_rosHostController.text}:'
-                                      '${_rosPortController.text}).';
-                                });
-                              },
-                              icon: const Icon(Icons.cloud_queue),
-                              label: const Text('Appliquer'),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Center(
-                            child: StatusBadge(
-                              label: widget.state.isRealMode
-                                  ? 'Mode Réel activé — commandes via ROS 2'
-                                  : 'Mode Simulation — commandes locales uniquement',
-                              icon: widget.state.isRealMode
-                                  ? Icons.cloud_queue
-                                  : Icons.science_outlined,
-                              color: widget.state.isRealMode
-                                  ? Colors.orange.shade700
-                                  : colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                          if (widget.state.rosConnected) ...[
-                            const SizedBox(height: 8),
-                            Center(
-                              child: StatusBadge(
-                                label: 'Pont ROS 2 connecté',
-                                icon: Icons.wifi,
-                                color: Colors.green.shade700,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Engineer',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                          ] else if (widget.state.isRealMode) ...[
-                            const SizedBox(height: 8),
-                            Center(
-                              child: StatusBadge(
-                                label: 'Pont ROS 2 non connecté',
-                                icon: Icons.wifi_off,
-                                color: Colors.red.shade700,
+                            Text(
+                              'engineer@robopilot.app',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
                               ),
                             ),
                           ],
-                        ],
+                        ),
                       ),
-                    ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppColors.textSecondary,
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 14),
-                  Center(
-                    child: StatusBadge(
-                      label: 'Réglages appliqués uniquement en simulation locale',
-                      icon: Icons.science_outlined,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
+              const SizedBox(height: 20),
+              const Text(
+                'App Preferences',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: cardColor,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isDark ? AppColors.darkBorder : AppColors.border,
+                  ),
+                  boxShadow: isDark ? null : AppColors.softShadow,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.palette_outlined),
+                        SizedBox(width: 10),
+                        Text(
+                          'Thème de l’application',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _ThemeChoiceChip(
+                            label: 'Clair',
+                            icon: Icons.light_mode_rounded,
+                            selected: currentMode != ThemeMode.dark,
+                            onTap: () {
+                              appThemeMode.value = ThemeMode.light;
+                              playUiFeedback();
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _ThemeChoiceChip(
+                            label: 'Sombre',
+                            icon: Icons.dark_mode_rounded,
+                            selected: currentMode == ThemeMode.dark,
+                            onTap: () {
+                              appThemeMode.value = ThemeMode.dark;
+                              playUiFeedback();
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 24),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      secondary: const Icon(Icons.notifications_none_rounded),
+                      title: const Text('Notifications'),
+                      value: _notifications,
+                      activeThumbColor: AppColors.accentBlue,
+                      onChanged: (v) {
+                        playUiFeedback();
+                        setState(() => _notifications = v);
+                      },
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      secondary: const Icon(Icons.volume_up_outlined),
+                      title: const Text('Sound Effects'),
+                      subtitle: Text(
+                        soundOn ? 'Actif (son + vibration)' : 'Désactivé',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      value: soundOn,
+                      activeThumbColor: AppColors.accentBlue,
+                      onChanged: (v) {
+                        appSoundEnabled.value = v;
+                        if (v) playUiFeedback();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Text(
+                'Paramètres robot',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                decoration: BoxDecoration(
+                  color: cardColor,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isDark ? AppColors.darkBorder : AppColors.border,
+                  ),
+                  boxShadow: isDark ? null : AppColors.softShadow,
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Vitesse par défaut',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          '$speed%',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.accentBlue,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Slider(
+                      value: speed.toDouble().clamp(0, 100),
+                      min: 0,
+                      max: 100,
+                      activeColor: AppColors.accentBlue,
+                      onChanged: (v) => widget.state.setSpeed(v.round()),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
+          bottomNavigationBar: const RoboPilotBottomNav(currentIndex: 2),
         );
       },
+    );
+  }
+}
+
+class _ThemeChoiceChip extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ThemeChoiceChip({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppColors.accentBlue
+              : (isDark ? AppColors.darkSoft : AppColors.background),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected
+                ? AppColors.accentBlue
+                : (isDark ? AppColors.darkBorder : AppColors.border),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: selected
+                  ? Colors.white
+                  : (isDark ? Colors.white70 : AppColors.textPrimary),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: selected
+                    ? Colors.white
+                    : (isDark ? Colors.white70 : AppColors.textPrimary),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

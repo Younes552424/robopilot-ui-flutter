@@ -1,15 +1,25 @@
-
 import 'package:material_ui/material_ui.dart';
 
+import 'screens/about_screen.dart';
+import 'screens/add_robot_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/notifications_screen.dart';
 import 'screens/planner_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/remote_screen.dart';
+import 'screens/robot_details_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/splash_screen.dart';
+import 'screens/voice_command_screen.dart';
+import 'state/app_live_store.dart';
 import 'state/robo_pilot_state.dart';
+import 'theme/app_theme.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await loadAppPreferences();
+  await AppLiveStore.instance.load();
   runApp(const RoboPilotApp());
 }
 
@@ -43,67 +53,31 @@ class _RoboPilotAppState extends State<RoboPilotApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'RoboPilot UI',
-      debugShowCheckedModeBanner: false,
-
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF087BFF),
-          brightness: Brightness.dark,
-          surface: const Color(0xFF08152F),
-        ),
-        scaffoldBackgroundColor: const Color(0xFF050D20),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF050D20),
-          foregroundColor: Colors.white,
-          elevation: 0,
-          centerTitle: false,
-        ),
-        cardTheme: CardThemeData(
-          color: const Color(0xFF10244A),
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
-          ),
-        ),
-        textTheme: ThemeData.dark().textTheme.apply(
-          bodyColor: Colors.white,
-          displayColor: Colors.white,
-        ),
-        iconTheme: const IconThemeData(
-          color: Color(0xFF20CFFF),
-        ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFF087BFF),
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-          ),
-        ),
-        outlinedButtonTheme: OutlinedButtonThemeData(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: const Color(0xFF20CFFF),
-            side: const BorderSide(color: Color(0xFF087BFF)),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-          ),
-        ),
-      ),
-
-      initialRoute: '/',
-      routes: {
-        '/': (_) => HomeScreen(state: _state),
-        '/remote': (_) => RemoteScreen(state: _state),
-        '/settings': (_) => SettingsScreen(state: _state),
-        '/history': (_) => HistoryScreen(state: _state),
-        '/planner': (_) => PlannerScreen(state: _state),
-        '/profile': (_) => ProfileScreen(state: _state),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: appThemeMode,
+      builder: (context, mode, _) {
+        return MaterialApp(
+          title: 'RoboPilot',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+          themeMode: mode,
+          initialRoute: '/',
+          routes: {
+            '/': (_) => const SplashScreen(),
+            '/home': (_) => HomeScreen(state: _state),
+            '/remote': (_) => RemoteScreen(state: _state),
+            '/history': (_) => HistoryScreen(state: _state),
+            '/robot-details': (_) => RobotDetailsScreen(state: _state),
+            '/settings': (_) => SettingsScreen(state: _state),
+            '/add-robot': (_) => const AddRobotScreen(),
+            '/voice': (_) => VoiceCommandScreen(state: _state),
+            '/about': (_) => const AboutScreen(),
+            '/notifications': (_) => NotificationsScreen(state: _state),
+            '/planner': (_) => PlannerScreen(state: _state),
+            '/profile': (_) => ProfileScreen(state: _state),
+          },
+        );
       },
     );
   }
