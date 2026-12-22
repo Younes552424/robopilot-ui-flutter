@@ -1,118 +1,128 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
-import '../widgets/wave_background.dart';
 
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardColor = isDark ? AppColors.darkSurface : AppColors.surface;
+    final textColor = isDark ? Colors.white : AppColors.textPrimary;
+
     return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text('About'),
-        actions: [
-          IconButton(
-            onPressed: () => Navigator.pushNamed(context, '/settings'),
-            icon: const Icon(Icons.info_outline_rounded, color: AppColors.navy),
-          ),
-        ],
-      ),
-      body: Stack(
+      appBar: AppBar(title: const Text('À propos')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
         children: [
-          const Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: BottomWave(height: 120),
+          Center(
+            child: Container(
+              width: 96,
+              height: 96,
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkSoft : AppColors.softBlue,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: isDark ? AppColors.darkBorder : AppColors.border,
+                ),
+                boxShadow: isDark ? null : AppColors.softShadow,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Image.asset(
+                'assets/images/app_icon.png',
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Icon(
+                  Icons.smart_toy_rounded,
+                  size: 48,
+                  color: isDark ? Colors.white : AppColors.navy,
+                ),
+              ),
+            ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
+          const SizedBox(height: 16),
+          Text(
+            'RoboPilot',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w800,
+              color: textColor,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Version 1.0.0',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              color: AppColors.textSecondary,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 24),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isDark ? AppColors.darkBorder : AppColors.border,
+              ),
+              boxShadow: isDark ? null : AppColors.softShadow,
+            ),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 16),
-                Container(
-                  width: 190,
-                  height: 190,
-                  decoration: BoxDecoration(
-                    color: AppColors.haloBlue.withValues(alpha: 0.6),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(
-                        Icons.smart_toy_rounded,
-                        size: 56,
-                        color: AppColors.navy,
-                      ),
-                      const SizedBox(height: 8),
-                      RichText(
-                        text: const TextSpan(
-                          style: TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                          ),
-                          children: [
-                            TextSpan(
-                              text: 'Robo',
-                              style: TextStyle(color: AppColors.navy),
-                            ),
-                            TextSpan(
-                              text: 'Pilot',
-                              style: TextStyle(color: AppColors.accentBlue),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      const Text(
-                        'v1.0.0',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                Text(
+                  'Description',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: textColor,
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 8),
                 const Text(
-                  'Control. Explore. Innovate.',
+                  'Application mobile de pilotage et de supervision pour le robot LIMO Mini via ROS 2 et WebSocket : console de commande, contrôle vocal, planification de trajectoires et historique persistant.',
                   style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.navy,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'A modern and intuitive app\nto control your robot with ease.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 13.5,
+                    height: 1.5,
                     color: AppColors.textSecondary,
                   ),
                 ),
-                const SizedBox(height: 28),
-                const _AboutRow(
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isDark ? AppColors.darkBorder : AppColors.border,
+              ),
+              boxShadow: isDark ? null : AppColors.softShadow,
+            ),
+            child: const Column(
+              children: [
+                _AboutInfoRow(
                   icon: Icons.groups_rounded,
-                  title: 'Developed by',
-                  subtitle: 'RoboPilot Team',
+                  label: 'Developed by',
+                  value: 'ENIAD Robotics Team',
                 ),
-                const SizedBox(height: 12),
-                const _AboutRow(
-                  icon: Icons.code_rounded,
-                  title: 'GitHub',
-                  subtitle: 'View Project',
+                Divider(height: 22),
+                _AboutInfoRow(
+                  icon: Icons.memory_rounded,
+                  label: 'Robot cible',
+                  value: 'LIMO Mini',
                 ),
-                const SizedBox(height: 12),
-                const _AboutRow(
-                  icon: Icons.verified_user_outlined,
-                  title: 'License',
-                  subtitle: 'MIT License',
+                Divider(height: 22),
+                _AboutInfoRow(
+                  icon: Icons.hub_rounded,
+                  label: 'Communication',
+                  value: 'ROS 2 / WebSocket',
                 ),
               ],
             ),
@@ -123,50 +133,40 @@ class AboutScreen extends StatelessWidget {
   }
 }
 
-class _AboutRow extends StatelessWidget {
+class _AboutInfoRow extends StatelessWidget {
   final IconData icon;
-  final String title;
-  final String subtitle;
+  final String label;
+  final String value;
 
-  const _AboutRow({
+  const _AboutInfoRow({
     required this.icon,
-    required this.title,
-    required this.subtitle,
+    required this.label,
+    required this.value,
   });
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Row(
       children: [
-        Container(
-          width: 44,
-          height: 44,
-          decoration: const BoxDecoration(
-            color: AppColors.softBlue,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon, color: AppColors.navy, size: 22),
+        Icon(icon, size: 20, color: AppColors.accentBlue),
+        const SizedBox(width: 12),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
         ),
-        const SizedBox(width: 14),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
+        const Spacer(),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: isDark ? Colors.white : AppColors.textPrimary,
             ),
-            Text(
-              subtitle,
-              style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ],
+          ),
         ),
       ],
     );
