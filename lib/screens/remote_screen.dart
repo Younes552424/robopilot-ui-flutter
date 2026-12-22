@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/initial_data.dart';
+import '../services/simulated_lidar.dart';
 import '../state/robo_pilot_state.dart';
 import '../widgets/command_history_panel.dart';
 import '../widgets/direction_pad.dart';
+import '../widgets/lidar_radar.dart';
 import '../widgets/speed_control_card.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/voice_command_panel.dart';
@@ -22,186 +26,299 @@ class RemoteScreen extends StatefulWidget {
 
 class _RemoteScreenState extends State<RemoteScreen>
     with WidgetsBindingObserver {
+  final SimulatedLidar _simulatedLidar = SimulatedLidar();
+  StreamSubscription<Map<String, dynamic>>? _scanSubscription;
+  Timer? _offlineCheckTimer;
+  Map<String, dynamic>? _scanData;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.state.addListener(_onStateChanged);
+    _updateSimulatedLidar();
+    _subscribeToScan();
+    _startOfflineCheckTimer();
+  }
+
+  void _onStateChanged() {
+    _updateSimulatedLidar();
+    _subscribeToScan();
+    setState(() {});
+  }
+
+  void _updateSimulatedLidar() {
+    if (widget.state.isRealMode) {
+      _simulatedLidar.stop();
+    } else {
+      _simulatedLidar.start();
+    }
+  }
+
+  void _subscribeToScan() {
+    _scanSubscription?.cancel();
+    final stream = widget.state.isRealMode
+        ? widget.state.rosBridge.scanStream
+        : _simulatedLidar.scanStream;
+    _scanSubscription = stream.listen((data) {
+      if (mounted) {
+        setState(() {
+          _scanData = data;
+        });
+      }
+    });
+  }
+
+  void _startOfflineCheckTimer() {
+    _offlineCheckTimer?.cancel();
+    _offlineCheckTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final state = widget.state;
+      if (state.isRealMode &&
+          state.rosBridge.isScanOffline &&
+          _scanData != null) {
+        setState(() {
+          _scanData = null;
+        });
+      }
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.state.removeListener(_onStateChanged);
+    _scanSubscription?.cancel();
+    _offlineCheckTimer?.cancel();
+    _simulatedLidar.dispose();
     super.dispose();
-  }
-
-  /// Sécurité quand l'app passe en arrière-plan ou devient inactive :
-  /// ne jamais envoyer un vrai STOP (le node robot le maintient jusqu'à
-  /// Reprendre). On maintient la dernière direction à vitesse 0 et on
-  /// annule le but ROS en cours. S'il n'y a pas encore eu de commande
-  /// directionnelle, on ne publie qu'une annulation de but (pas de STOP).
-  void _onAppLifecyclePausedOrInactive() {
-    final lastDirection = widget.state.lastCommand?.direction;
-    if (lastDirection != null) {
-      widget.state.publishCommand(lastDirection, speed: 0);
-    }
-    widget.state.cancelGoal();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    switch (state) {
-      case AppLifecycleState.paused:
-      case AppLifecycleState.inactive:
-        _onAppLifecyclePausedOrInactive();
-      case AppLifecycleState.resumed:
-      case AppLifecycleState.detached:
-      case AppLifecycleState.hidden:
-        break;
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = widget.state;
-    return ListenableBuilder(
-      listenable: state,
-      builder: (context, _) {
-        final robot = state.selectedRobot;
-        final colorScheme = Theme.of(context).colorScheme;
-        final textTheme = Theme.of(context).textTheme;
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final robot = widget.state.selectedRobot;
+    final Map<String, dynamic>? scanData = _scanData;
 
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('Télécommande'),
-            actions: [
-              IconButton(
-                tooltip: 'Paramètres',
-                icon: const Icon(Icons.tune),
-                onPressed: () => Navigator.of(context).pushNamed('/settings'),
-              ),
-              IconButton(
-                tooltip: 'Historique',
-                icon: const Icon(Icons.history),
-                onPressed: () => Navigator.of(context).pushNamed('/history'),
-              ),
-            ],
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Télécommande'),
+        actions: [
+          IconButton(
+            tooltip: 'Paramètres',
+            icon: const Icon(Icons.tune),
+            onPressed: () => Navigator.of(context).pushNamed('/settings'),
           ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+          IconButton(
+            tooltip: 'Historique',
+            icon: const Icon(Icons.history),
+            onPressed: () => Navigator.of(context).pushNamed('/history'),
+          ),
+        ],
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _RobotSummaryCard(
+              robotName: robot.name,
+              robotId: robot.id,
+              battery: robot.battery,
+              isConnected: robot.isConnected,
+              speed: widget.state.speed,
+              safeMode: widget.state.safeMode,
+              isStopped: widget.state.isStopped,
+            ),
+            const SizedBox(height: 10),
+            Row(
               children: [
-                _RobotSummaryCard(
-                  robotName: robot.name,
-                  robotId: robot.id,
-                  battery: robot.battery,
-                  isConnected: robot.isConnected,
-                  speed: state.speed,
-                  safeMode: state.safeMode,
-                  isStopped: state.isStopped,
+                TextButton(
+                  onPressed: () =>
+                      Navigator.of(context).pushNamed('/settings'),
+                  child: const Text('Paramètres'),
                 ),
-                const SizedBox(height: 14),
-                DirectionPad(
-                  isConnected: robot.isConnected,
-                  isStopped: state.isStopped,
-                  isRealMode: state.isRealMode,
-                  onDirectionPressed: state.recordCommand,
-                  onDirectionRepublish: state.publishCommand,
-                  onStopPressed: () {
-                    state.recordCommand(stopDirection);
-                    state.publishCommand(stopDirection);
-                  },
-                  onResumePressed: state.resume,
-                ),
-                const SizedBox(height: 14),
-                SpeedControlCard(
-                  speed: state.speed,
-                  safeMode: state.safeMode,
-                  onSpeedChanged: state.setSpeed,
-                  onSafeModeChanged: state.setSafeMode,
-                ),
-                const SizedBox(height: 14),
-                VoiceCommandPanel(
-                  onExecuteVoiceCommand: state.executeVoiceCommand,
-                ),
-                if (state.statusMessage != null) ...[
-                  const SizedBox(height: 14),
-                  Container(
-                    key: const ValueKey<String>('status-feedback-banner'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: colorScheme.outlineVariant),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.info_outline, color: colorScheme.primary),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            state.statusMessage!,
-                            style: textTheme.bodyMedium,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                CommandHistoryPanel(
-                  lastCommand: state.lastCommand,
-                  commands: state.commands,
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Raccourcis de navigation',
-                  style: textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () =>
-                            Navigator.of(context).pushNamed('/settings'),
-                        icon: const Icon(Icons.tune),
-                        label: const Text('Paramètres'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () =>
-                            Navigator.of(context).pushNamed('/history'),
-                        icon: const Icon(Icons.history),
-                        label: const Text('Historique'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () =>
-                            Navigator.of(context).pushNamed('/planner'),
-                        icon: const Icon(Icons.route),
-                        label: const Text('Planificateur'),
-                      ),
-                    ),
-                  ],
+                const SizedBox(width: 12),
+                TextButton(
+                  onPressed: () =>
+                      Navigator.of(context).pushNamed('/history'),
+                  child: const Text('Historique'),
                 ),
               ],
             ),
-          ),
-        );
-      },
+            const SizedBox(height: 14),
+            DirectionPad(
+              isConnected: robot.isConnected,
+              isStopped: widget.state.isStopped,
+              isRealMode: widget.state.isRealMode,
+              onDirectionPressed: widget.state.recordCommand,
+              onDirectionRepublish: widget.state.publishCommand,
+              onStopPressed: () {
+                widget.state.recordCommand(stopDirection);
+                widget.state.publishCommand(stopDirection);
+              },
+              onResumePressed: widget.state.resume,
+            ),
+            const SizedBox(height: 14),
+            SpeedControlCard(
+              speed: widget.state.speed,
+              safeMode: widget.state.safeMode,
+              onSpeedChanged: widget.state.setSpeed,
+              onSafeModeChanged: widget.state.setSafeMode,
+            ),
+            const SizedBox(height: 14),
+            _LidarRadarSection(
+              scanData: scanData,
+              state: widget.state,
+            ),
+            const SizedBox(height: 14),
+            VoiceCommandPanel(
+              onExecuteVoiceCommand: widget.state.executeVoiceCommand,
+            ),
+            const SizedBox(height: 14),
+            CommandHistoryPanel(
+              lastCommand: widget.state.lastCommand,
+              commands: widget.state.commands,
+            ),
+            if (widget.state.statusMessage != null) ...[
+              const SizedBox(height: 14),
+              Container(
+                key: const ValueKey<String>('status-feedback-banner'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: colorScheme.errorContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  widget.state.statusMessage!,
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: colorScheme.onErrorContainer,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
+}
+
+/// Widget affichant le radar LiDAR selon le mode (Simulation / Réel).
+class _LidarRadarSection extends StatelessWidget {
+  final Map<String, dynamic>? scanData;
+  final RoboPilotState state;
+
+  const _LidarRadarSection({
+    required this.scanData,
+    required this.state,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    final bool simulationMode = !state.isRealMode;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Radar LiDAR',
+              style: textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+            Text(
+              simulationMode ? 'Données simulées' : 'Mode Réel (ROS 2)',
+              style: textTheme.bodySmall?.copyWith(
+                color: simulationMode
+                    ? Colors.amber.shade400
+                    : Colors.teal.shade400,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        LidarRadar(
+          scanData: scanData,
+          isOffline: state.isRealMode ? state.rosBridge.isScanOffline : false,
+          offlineMessage: 'En attente du LiDAR…',
+        ),
+        const SizedBox(height: 8),
+        if (scanData != null)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              finalTextBlock(
+                front: scanData!['front'],
+                blocked: scanData!['blocked'],
+                textTheme: textTheme,
+                colorScheme: colorScheme,
+              ),
+              if (scanData!['blocked'] == true)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.warning, color: Colors.red, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Obstacle détecté (protection obstacles inactive)',
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: Colors.red,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+Widget finalTextBlock({
+  required dynamic front,
+  required dynamic blocked,
+  required TextTheme textTheme,
+  required ColorScheme colorScheme,
+}) {
+  return Text(
+    'Distance frontale : ${_formatDistance(front)} m',
+    style: textTheme.bodyMedium?.copyWith(
+      fontWeight: FontWeight.w600,
+      color: blocked == true ? Colors.red.shade400 : colorScheme.onSurface,
+    ),
+  );
+}
+
+String _formatDistance(dynamic value) {
+  if (value == null) return '—';
+  final n = value as num?;
+  if (n == null) return '—';
+  return n.toStringAsFixed(2);
 }
 
 class _RobotSummaryCard extends StatelessWidget {
