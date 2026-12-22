@@ -13,6 +13,14 @@ class RosBridgeService {
   bool _isConnected = false;
   StreamSubscription? _subscription;
 
+  Map<String, dynamic>? _latestScan;
+  DateTime? _lastScanTime;
+
+  Map<String, dynamic>? get latestScan => _latestScan;
+  bool get isScanOffline {
+    if (_lastScanTime == null) return true;
+    return DateTime.now().difference(_lastScanTime!) > const Duration(seconds: 2);
+  }
   final _scanController = StreamController<Map<String, dynamic>>.broadcast();
   final _mapController = StreamController<Map<String, dynamic>>.broadcast();
   final _poseController = StreamController<Map<String, dynamic>>.broadcast();
@@ -80,6 +88,8 @@ class RosBridgeService {
     _subscription = null;
     _channel?.sink.close();
     _channel = null;
+    _latestScan = null;
+    _lastScanTime = null;
     if (_isConnected) {
       _isConnected = false;
       _connectionController.add(false);
@@ -107,6 +117,8 @@ class RosBridgeService {
 
         switch (topic) {
           case '/robopilot/scan':
+            _latestScan = payload;
+            _lastScanTime = DateTime.now();
             _scanController.add(payload);
             break;
           case '/robopilot/map':

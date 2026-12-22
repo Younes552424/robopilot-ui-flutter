@@ -1,13 +1,97 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../services/simulated_lidar.dart';
 import '../state/app_live_store.dart';
 import '../state/robo_pilot_state.dart';
 import '../theme/app_theme.dart';
+import '../widgets/lidar_radar.dart';
 
-class RemoteScreen extends StatelessWidget {
+class RemoteScreen extends StatefulWidget {
   final RoboPilotState state;
 
   const RemoteScreen({super.key, required this.state});
+
+  @override
+  State<RemoteScreen> createState() => _RemoteScreenState();
+}
+
+class _RemoteScreenState extends State<RemoteScreen>
+    with WidgetsBindingObserver {
+  final SimulatedLidar _simulatedLidar = SimulatedLidar();
+  StreamSubscription<Map<String, dynamic>>? _scanSubscription;
+  Timer? _offlineCheckTimer;
+  Map<String, dynamic>? _scanData;
+  bool _lastIsRealMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _lastIsRealMode = widget.state.isRealMode;
+    widget.state.addListener(_onStateChanged);
+    _updateSimulatedLidar();
+    _subscribeToScan();
+    _startOfflineCheckTimer();
+  }
+
+  void _onStateChanged() {
+    if (widget.state.isRealMode != _lastIsRealMode) {
+      _lastIsRealMode = widget.state.isRealMode;
+      _updateSimulatedLidar();
+      _subscribeToScan();
+    }
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _updateSimulatedLidar() {
+    if (widget.state.isRealMode) {
+      _simulatedLidar.stop();
+    } else {
+      _simulatedLidar.start();
+    }
+  }
+
+  void _subscribeToScan() {
+    _scanSubscription?.cancel();
+    final stream = widget.state.isRealMode
+        ? widget.state.rosBridge.scanStream
+        : _simulatedLidar.scanStream;
+    _scanSubscription = stream.listen((data) {
+      if (mounted) {
+        setState(() {
+          _scanData = data;
+        });
+      }
+    });
+  }
+
+  void _startOfflineCheckTimer() {
+    _offlineCheckTimer?.cancel();
+    _offlineCheckTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      if (widget.state.isRealMode &&
+          widget.state.rosBridge.isScanOffline &&
+          _scanData != null) {
+        setState(() {
+          _scanData = null;
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.state.removeListener(_onStateChanged);
+    _scanSubscription?.cancel();
+    _offlineCheckTimer?.cancel();
+    _simulatedLidar.dispose();
+    super.dispose();
+  }
 
   void _send(BuildContext context, String command) {
     if (!AppLiveStore.instance.isConnected) {
@@ -22,7 +106,10 @@ class RemoteScreen extends StatelessWidget {
       return;
     }
     playUiFeedback(alert: command == 'STOP');
-    state.recordCommand(command);
+    final recorded = widget.state.recordCommand(command);
+    if (widget.state.isRealMode && (recorded || command == 'STOP')) {
+      widget.state.publishCommand(command);
+    }
     AppLiveStore.instance.logCommand(command, source: 'Console');
   }
 
@@ -40,10 +127,10 @@ class RemoteScreen extends StatelessWidget {
     final textColor = isDark ? Colors.white : AppColors.textPrimary;
 
     return ListenableBuilder(
-      listenable: Listenable.merge([state, AppLiveStore.instance]),
+      listenable: Listenable.merge([widget.state, AppLiveStore.instance]),
       builder: (context, _) {
         final connected = AppLiveStore.instance.isConnected;
-        final speed = state.speed;
+        final speed = widget.state.speed;
         final ledColor = connected ? AppColors.accentBlue : AppColors.warning;
 
         return Scaffold(
@@ -64,7 +151,7 @@ class RemoteScreen extends StatelessWidget {
                   AppLiveStore.instance.setConnected(
                     !connected,
                     robotName:
-                        '${state.selectedRobot.name} ${state.selectedRobot.id}',
+                        '${widget.state.selectedRobot.name} ${widget.state.selectedRobot.id}',
                   );
                 },
                 icon: Icon(
@@ -133,7 +220,7 @@ class RemoteScreen extends StatelessWidget {
                                   Flexible(
                                     child: Text(
                                       connected
-                                          ? '${state.selectedRobot.name} · PRÊT'
+                                          ? '${widget.state.selectedRobot.name} · PRÊT'
                                           : 'DÉCONNECTÉ',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
@@ -146,7 +233,7 @@ class RemoteScreen extends StatelessWidget {
                                     ),
                                   ),
                                   Text(
-                                    '${state.selectedRobot.battery}%',
+                                    '${widget.state.selectedRobot.battery}%',
                                     style: const TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w800,
@@ -316,11 +403,19 @@ class RemoteScreen extends StatelessWidget {
                           max: 100,
                           activeColor: AppColors.accentBlue,
                           onChanged: connected
-                              ? (v) => state.setSpeed(v.round())
+                              ? (v) => widget.state.setSpeed(v.round())
                               : null,
                         ),
                       ],
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                  _LidarRadarSection(
+                    scanData: _scanData,
+                    state: widget.state,
+                    isDark: isDark,
+                    cardColor: cardColor,
+                    textColor: textColor,
                   ),
                   const SizedBox(height: 14),
                   InkWell(
@@ -399,6 +494,137 @@ class RemoteScreen extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Widget affichant le radar LiDAR selon le mode (Simulation / Réel).
+class _LidarRadarSection extends StatelessWidget {
+  final Map<String, dynamic>? scanData;
+  final RoboPilotState state;
+  final bool isDark;
+  final Color cardColor;
+  final Color textColor;
+
+  const _LidarRadarSection({
+    required this.scanData,
+    required this.state,
+    required this.isDark,
+    required this.cardColor,
+    required this.textColor,
+  });
+
+  String _formatDistance(dynamic value) {
+    if (value == null) return '—';
+    final n = value as num?;
+    if (n == null) return '—';
+    return n.toStringAsFixed(2);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final simulationMode = !state.isRealMode;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isDark ? AppColors.darkBorder : AppColors.border,
+        ),
+        boxShadow: isDark ? null : AppColors.softShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.radar_rounded,
+                    color: isDark ? Colors.white : AppColors.navy,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Radar LiDAR',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: textColor,
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                simulationMode ? 'Données simulées' : 'Mode Réel (ROS 2)',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: simulationMode
+                      ? Colors.amber.shade600
+                      : Colors.teal.shade400,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          LidarRadar(
+            scanData: scanData,
+            isOffline: state.isRealMode ? state.rosBridge.isScanOffline : false,
+            offlineMessage: 'En attente du LiDAR…',
+          ),
+          if (scanData != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Distance frontale : ${_formatDistance(scanData!['front'])} m',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: scanData!['blocked'] == true
+                    ? AppColors.danger
+                    : textColor,
+              ),
+            ),
+            if (scanData!['blocked'] == true) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.danger.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.warning_rounded,
+                      color: AppColors.danger,
+                      size: 18,
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Obstacle détecté (protection obstacles inactive)',
+                        style: TextStyle(
+                          color: AppColors.danger,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ],
+      ),
     );
   }
 }
