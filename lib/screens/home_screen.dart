@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-
 import '../state/app_live_store.dart';
 import '../state/robo_pilot_state.dart';
 import '../theme/app_theme.dart';
@@ -31,11 +30,9 @@ class HomeScreen extends StatelessWidget {
       builder: (context, _) {
         final robot = state.selectedRobot;
         final connected = AppLiveStore.instance.isConnected;
-        final battery = robot.battery.clamp(0, 100);
+        final battery = AppLiveStore.instance.battery;
         final speedMs = (state.speed / 100 * 1.15).toStringAsFixed(1);
-        final batteryColor = battery > 25
-            ? AppColors.online
-            : AppColors.warning;
+        final batteryColor = battery > 25 ? AppColors.online : AppColors.warning;
 
         return Scaffold(
           body: SafeArea(
@@ -116,13 +113,14 @@ class HomeScreen extends StatelessWidget {
                                   const Color(0xFF172540),
                                   const Color(0xFF0F192D),
                                 ]
-                              : [Colors.white, const Color(0xFFEAF2FF)],
+                              : [
+                                  Colors.white,
+                                  const Color(0xFFEAF2FF),
+                                ],
                         ),
                         borderRadius: BorderRadius.circular(26),
                         border: Border.all(
-                          color: isDark
-                              ? AppColors.darkBorder
-                              : AppColors.border,
+                          color: isDark ? AppColors.darkBorder : AppColors.border,
                         ),
                         boxShadow: isDark ? null : AppColors.softShadow,
                       ),
@@ -144,13 +142,10 @@ class HomeScreen extends StatelessWidget {
                               height: 130,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color:
-                                    (connected
-                                            ? AppColors.accentBlue
-                                            : AppColors.textSecondary)
-                                        .withValues(
-                                          alpha: isDark ? 0.14 : 0.08,
-                                        ),
+                                color: (connected
+                                        ? AppColors.accentBlue
+                                        : AppColors.textSecondary)
+                                    .withValues(alpha: isDark ? 0.14 : 0.08),
                               ),
                             ),
                           ),
@@ -183,11 +178,10 @@ class HomeScreen extends StatelessWidget {
                                               vertical: 4,
                                             ),
                                             decoration: BoxDecoration(
-                                              color:
-                                                  (connected
-                                                          ? AppColors.online
-                                                          : AppColors.warning)
-                                                      .withValues(alpha: 0.14),
+                                              color: (connected
+                                                      ? AppColors.online
+                                                      : AppColors.warning)
+                                                  .withValues(alpha: 0.14),
                                               borderRadius:
                                                   BorderRadius.circular(20),
                                             ),
@@ -383,65 +377,6 @@ class HomeScreen extends StatelessWidget {
                         ),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 18),
-                  InkWell(
-                    onTap: () {
-                      playUiFeedback();
-                      Navigator.pushNamed(context, '/remote');
-                    },
-                    borderRadius: BorderRadius.circular(18),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 16,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isDark ? AppColors.accentBlue : AppColors.navy,
-                        borderRadius: BorderRadius.circular(18),
-                        boxShadow: isDark ? null : AppColors.softShadow,
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(
-                            Icons.smart_toy_rounded,
-                            color: Colors.white,
-                            size: 24,
-                          ),
-                          SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Prêt à démarrer ?',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                Text(
-                                  'Ouvrir la console de commande',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            color: Colors.white,
-                          ),
-                        ],
-                      ),
-                    ),
                   ),
                 ],
               ),
