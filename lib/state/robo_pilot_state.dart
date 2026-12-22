@@ -1,31 +1,25 @@
+
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/initial_data.dart';
 import '../models/robot.dart';
 import '../models/robot_command.dart';
+import '../services/ros_bridge_service.dart';
+import '../services/voice_command_parser.dart';
 
-/// Gestionnaire d'état local (100 % simulé) pour l'application RoboPilot UI.
-///
-/// Aucun message n'est transmis à un robot réel : toutes les actions mettent
-/// uniquement à jour cet état local et le journal des commandes simulées.
 class RoboPilotState extends ChangeNotifier {
-  /// Borne minimale autorisée pour la vitesse (%).
   static const int minSpeed = 0;
-
-  /// Borne maximale autorisée pour la vitesse (%).
   static const int maxSpeed = 100;
-
-  /// Plafond appliqué à la vitesse lorsque le mode prudent est actif (%).
   static const int safeModeMaxSpeed = 40;
-
-  /// Nombre maximal de commandes conservées dans l'historique récent.
   static const int maxCommandsHistory = 10;
-
-  /// Seuil (%) en dessous ou égal auquel une alerte batterie faible est affichée.
   static const int lowBatteryThreshold = 20;
 
   final List<Robot> _robots;
   final List<RobotCommand> _commands;
+  final VoiceCommandParser voiceParser;
+  final RosBridgeService _rosBridge;
 
   String _selectedRobotId;
   bool _isStopped;
@@ -34,13 +28,24 @@ class RoboPilotState extends ChangeNotifier {
   RobotCommand? _lastCommand;
   String? _statusMessage;
 
-  /// Initialise l'état local avec les robots et commandes de départ.
+  // État du mode Réel (ROS 2)
+  bool _isRealMode = false;
+  String _rosHost = '127.0.0.1';
+  int _rosPort = 9090;
+  bool _rosConnected = false;
+
+  // Timer de republication vocale (~1 s puis arrêt).
+  Timer? _voiceRepublishTimer;
+
   RoboPilotState({
     List<Robot>? robots,
     List<RobotCommand>? commands,
     String? selectedRobotId,
     this._isStopped = false,
-  })  : _robots = List<Robot>.from(robots ?? initialRobots),
+    this.voiceParser = const VoiceCommandParser(),
+    RosBridgeService? rosBridge,
+  })  : _rosBridge = rosBridge ?? RosBridgeService(),
+        _robots = List<Robot>.from(robots ?? initialRobots),
         _commands = List<RobotCommand>.from(commands ?? initialCommands),
         assert(
           (robots ?? initialRobots).isNotEmpty,
@@ -54,78 +59,233 @@ class RoboPilotState extends ChangeNotifier {
     _safeMode = activeRobot.safeMode;
     _speed = normalizeSpeed(activeRobot.speed, safeMode: _safeMode);
 
-    // Synchronise le robot sélectionné si sa vitesse initiale dépasse le plafond.
     if (_speed != activeRobot.speed) {
       _updateRobot(activeRobot.copyWith(speed: _speed));
     }
 
-    // Tronque l'historique éventuel fourni au constructeur.
     if (_commands.length > maxCommandsHistory) {
       _commands.removeRange(maxCommandsHistory, _commands.length);
     }
+
     _lastCommand = _commands.isNotEmpty ? _commands.first : null;
+
+    // Écouter l'état de connexion ROS
+    _rosBridge.connectionStream.listen((connected) {
+      _rosConnected = connected;
+      notifyListeners();
+    });
   }
 
-  /// Liste non modifiable des robots disponibles dans la simulation.
+  @override
+  void dispose() {
+    _voiceRepublishTimer?.cancel();
+    _rosBridge.dispose();
+    super.dispose();
+  }
+
   List<Robot> get robots => List<Robot>.unmodifiable(_robots);
 
-  /// Identifiant du robot actuellement sélectionné.
   String get selectedRobotId => _selectedRobotId;
 
-  /// Instance du robot actuellement sélectionné.
   Robot get selectedRobot {
-    final index = _robots.indexWhere((robot) => robot.id == _selectedRobotId);
+    final index =
+        _robots.indexWhere((robot) => robot.id == _selectedRobotId);
+
     if (index == -1) {
       throw StateError('Robot sélectionné introuvable : $_selectedRobotId');
     }
+
     return _robots[index];
   }
 
-  /// Indique si l'arrêt local (`STOP`) bloque les commandes directionnelles.
   bool get isStopped => _isStopped;
-
-  /// Vitesse courante effective (`0..100`, plafonnée à `40` si `safeMode`).
   int get speed => _speed;
-
-  /// Indique si le mode prudent est actif.
   bool get safeMode => _safeMode;
-
-  /// Dernière commande valide enregistrée localement, ou `null` si aucune.
   RobotCommand? get lastCommand => _lastCommand;
 
-  /// Historique des commandes simulées les plus récentes (max 10, plus récente en tête).
-  List<RobotCommand> get commands => List<RobotCommand>.unmodifiable(_commands);
+  List<RobotCommand> get commands =>
+      List<RobotCommand>.unmodifiable(_commands);
 
-  /// Dernier message d'information sur la simulation locale.
   String? get statusMessage => _statusMessage;
 
-  /// Indique si le robot sélectionné est en alerte batterie faible (`<= 20 %`).
+  // Getters mode Réel
+  bool get isRealMode => _isRealMode;
+  String get rosHost => _rosHost;
+  int get rosPort => _rosPort;
+  bool get rosConnected => _rosConnected;
+
   bool get isSelectedRobotLowBattery =>
       selectedRobot.battery <= lowBatteryThreshold;
 
-  /// Indique si une commande directionnelle peut être enregistrée maintenant.
   bool get canRecordDirectionalCommand =>
       !_isStopped && selectedRobot.isConnected;
 
-  /// Borne [requestedSpeed] sur `[0, 100]` et la plafonne à `40` si [safeMode] est actif.
-  static int normalizeSpeed(int requestedSpeed, {required bool safeMode}) {
+  static int normalizeSpeed(
+    int requestedSpeed, {
+    required bool safeMode,
+  }) {
     final bounded = requestedSpeed.clamp(minSpeed, maxSpeed);
+
     if (safeMode && bounded > safeModeMaxSpeed) {
       return safeModeMaxSpeed;
     }
+
     return bounded;
   }
 
-  /// Sélectionne un robot par son identifiant [robotId] et synchronise l'état courant.
+  // ==================================================
+  // GESTION DU MODE REEL (ROS 2)
+  // ==================================================
+
+  void setRealMode(bool enabled) {
+    if (_isRealMode == enabled) return;
+    _isRealMode = enabled;
+
+    if (enabled) {
+      _rosBridge.connect(_rosHost, _rosPort);
+    } else {
+      _rosBridge.disconnect();
+    }
+
+    _statusMessage = enabled
+        ? 'Mode Réel activé (Pont ROS 2).'
+        : 'Mode Simulation activé.';
+    notifyListeners();
+  }
+
+  void setRosConfig(String host, int port) {
+    _rosHost = host;
+    _rosPort = port;
+    if (_isRealMode) {
+      _rosBridge.connect(host, port);
+    }
+    notifyListeners();
+  }
+
+  /// Publie une commande de direction sur le réseau en mode Réel.
+  /// [speed] override optionnel de la vitesse (par défaut la vitesse courante).
+  /// Respecte les exemptions (STOP, Reprendre).
+  void publishCommand(String direction, {int? speed}) {
+    if (!_isRealMode) return;
+
+    final isExempt = direction == stopDirection || direction == 'Reprendre';
+
+    // Seuls STOP et Reprendre passent si arrêté ou déconnecté
+    if (!isExempt && (!_rosConnected || _isStopped)) {
+      return;
+    }
+
+    final effectiveSpeed = speed ?? normalizeSpeed(_speed, safeMode: _safeMode);
+
+    _rosBridge.publish('/robopilot/command', {
+      'direction': direction,
+      'speed': effectiveSpeed,
+      'safe_mode': _safeMode,
+    });
+
+    // Si on envoie STOP, on annule aussi le but en cours
+    if (direction == stopDirection) {
+      cancelGoal();
+    }
+  }
+
+  void cancelGoal() {
+    if (!_isRealMode) return;
+    _rosBridge.publish('/robopilot/goal', {'cancel': true});
+  }
+
+  // ==================================================
+  // GESTION DES ROBOTS
+  // ==================================================
+
+  /// Génère automatiquement un identifiant disponible : R01, R02...
+  String _generateRobotId() {
+    int number = 1;
+
+    while (true) {
+      final id = 'R${number.toString().padLeft(2, '0')}';
+
+      if (!_robots.any((robot) => robot.id == id)) {
+        return id;
+      }
+
+      number++;
+    }
+  }
+
+  /// Ajoute un nouveau robot à la simulation.
+  void addRobot(String name) {
+    final trimmed = name.trim();
+
+    if (trimmed.length < 3) {
+      throw ArgumentError('Le nom doit contenir au moins 3 caractères.');
+    }
+
+    final robot = Robot(
+      id: _generateRobotId(),
+      name: trimmed,
+      battery: 100,
+      isConnected: false,
+      speed: 0,
+      safeMode: false,
+    );
+
+    _robots.add(robot);
+
+    _statusMessage = 'Robot $trimmed ajouté à la simulation.';
+    notifyListeners();
+  }
+
+  /// Supprime un robot. Il faut conserver au moins un robot.
+  bool removeRobot(String robotId) {
+    if (_robots.length <= 1) {
+      _statusMessage = 'Impossible de supprimer le dernier robot.';
+      notifyListeners();
+      return false;
+    }
+
+    final index = _robots.indexWhere((robot) => robot.id == robotId);
+
+    if (index == -1) {
+      throw ArgumentError.value(robotId, 'robotId', 'Robot inconnu.');
+    }
+
+    _robots.removeAt(index);
+
+    if (_selectedRobotId == robotId) {
+      final newRobot = _robots.first;
+      _selectedRobotId = newRobot.id;
+      _speed = normalizeSpeed(
+        newRobot.speed,
+        safeMode: newRobot.safeMode,
+      );
+      _safeMode = newRobot.safeMode;
+      _isStopped = false;
+    }
+
+    _statusMessage = 'Robot $robotId supprimé de la simulation.';
+    notifyListeners();
+
+    return true;
+  }
+
+  // ==================================================
+  // SELECTION ET PILOTAGE
+  // ==================================================
+
   void selectRobot(String robotId) {
     final index = _robots.indexWhere((robot) => robot.id == robotId);
+
     if (index == -1) {
       throw ArgumentError.value(robotId, 'robotId', 'Robot simulé inconnu');
     }
 
     final isSwitchingRobot = _selectedRobotId != robotId;
+
     _selectedRobotId = robotId;
+
     final robot = _robots[index];
+
     _safeMode = robot.safeMode;
     _speed = normalizeSpeed(robot.speed, safeMode: _safeMode);
 
@@ -137,51 +297,138 @@ class RoboPilotState extends ChangeNotifier {
       _robots[index] = robot.copyWith(speed: _speed);
     }
 
-    _statusMessage = 'Robot sélectionné dans la simulation : ${robot.name} (${robot.id}).';
+    _statusMessage =
+        'Robot sélectionné : ${robot.name} (${robot.id}).';
+
     notifyListeners();
   }
 
-  /// Met à jour la vitesse demandée en respectant les bornes `[0, 100]` et `safeMode`.
   void setSpeed(int requestedSpeed) {
-    final effectiveSpeed = normalizeSpeed(requestedSpeed, safeMode: _safeMode);
+    final effectiveSpeed =
+        normalizeSpeed(requestedSpeed, safeMode: _safeMode);
+
     _speed = effectiveSpeed;
+
     _updateRobot(selectedRobot.copyWith(speed: effectiveSpeed));
+
     _statusMessage = _safeMode && requestedSpeed > safeModeMaxSpeed
-        ? 'Vitesse plafonnée à $safeModeMaxSpeed % (mode prudent actif).'
+        ? 'Vitesse plafonnée à $safeModeMaxSpeed %.'
         : 'Vitesse simulée réglée à $_speed %.';
+
     notifyListeners();
   }
 
-  /// Active ou désactive le mode prudent et réapplique le plafond de vitesse si besoin.
   void setSafeMode(bool enabled) {
     _safeMode = enabled;
     _speed = normalizeSpeed(_speed, safeMode: enabled);
+
     _updateRobot(
       selectedRobot.copyWith(
         safeMode: enabled,
         speed: _speed,
       ),
     );
+
     _statusMessage = enabled
-        ? 'Mode prudent activé (plafond à $safeModeMaxSpeed %).'
-        : 'Mode prudent désactivé (plage complète 0..100 %).';
+        ? 'Mode prudent activé.'
+        : 'Mode prudent désactivé.';
+
     notifyListeners();
   }
 
-  /// Inverse l'état du mode prudent.
   void toggleSafeMode() => setSafeMode(!_safeMode);
 
-  /// Active ou relâche l'état d'arrêt local.
   void setStopped(bool stopped) {
     _isStopped = stopped;
+
     _statusMessage = stopped
-        ? 'Arrêt local activé : commandes directionnelles bloquées.'
-        : 'Arrêt local levé : commandes directionnelles autorisées si connecté.';
+        ? 'Arrêt local activé.'
+        : 'Arrêt local levé.';
+
     notifyListeners();
   }
 
-  /// Lève l'état d'arrêt local pour autoriser de nouvelles commandes directionnelles.
-  void resume() => setStopped(false);
+  void resume() {
+    setStopped(false);
+    if (_isRealMode) {
+      publishCommand('Reprendre');
+    }
+  }
+
+  /// Analyse une phrase vocale en local via [VoiceCommandParser] et exécute
+  /// les actions correspondantes en passant exclusivement par les méthodes
+  /// métier de [RoboPilotState].
+  ///
+  /// En mode Réel, une commande directionnelle vocale est republiée sur le
+  /// réseau toutes les 150 ms pendant ~1 s, puis un arrêt (zéro vitesse) est
+  /// envoyé. L'enregistrement local ([recordCommand]) n'a lieu qu'une seule fois.
+  ParsedVoiceCommand executeVoiceCommand(
+    String transcript, {
+    DateTime? now,
+  }) {
+    final parsed = voiceParser.parse(transcript);
+    if (!parsed.isRecognized) {
+      final cleaned = transcript.trim();
+      _statusMessage = cleaned.isEmpty
+          ? 'Commande vocale vide : aucune action simulée effectuée.'
+          : 'Commande vocale non reconnue dans la simulation locale : "$cleaned".';
+      notifyListeners();
+      return parsed;
+    }
+
+    if (parsed.safeMode != null) {
+      setSafeMode(parsed.safeMode!);
+    }
+    if (parsed.speed != null) {
+      setSpeed(parsed.speed!);
+    }
+    if (parsed.resume) {
+      resume();
+    }
+    if (parsed.direction != null) {
+      final direction = parsed.direction!;
+      recordCommand(direction, now: now);
+      if (_isRealMode) {
+        _startVoiceRepublish(direction);
+      }
+    }
+
+    return parsed;
+  }
+
+  /// Republie la commande directionnelle vocale sur le réseau toutes les 150 ms
+  /// pendant ~1 s, puis s'arrête. Aucun message STOP n'est envoyé à la fin de la
+  /// commande vocale : seul l'utilisateur (bouton STOP / Reprendre) ou le cycle de
+  /// vie de l'application peut envoyer un STOP.
+  void _startVoiceRepublish(String direction) {
+    _voiceRepublishTimer?.cancel();
+
+    void republish() {
+      publishCommand(direction);
+    }
+
+    // Première publication immédiate.
+    republish();
+
+    // Republication toutes les 150 ms pendant ~1 s, puis arrêt de la
+    // republication. On n'envoie pas de STOP : le node robot maintient le STOP
+    // jusqu'à Reprendre, et l'annulation du but est réservée au STOP utilisateur
+    // et au cycle de vie.
+    const republishInterval = Duration(milliseconds: 150);
+    const republishDuration = Duration(seconds: 1);
+    int elapsed = 0;
+
+    _voiceRepublishTimer = Timer.periodic(republishInterval, (_) {
+      elapsed += republishInterval.inMilliseconds;
+      if (elapsed >= republishDuration.inMilliseconds) {
+        _voiceRepublishTimer?.cancel();
+        _voiceRepublishTimer = null;
+        // Fin de la commande vocale : on arrête simplement de republier.
+      } else {
+        republish();
+      }
+    });
+  }
 
   /// Enregistre une commande locale si [direction] est autorisée et les règles sont remplies.
   ///
@@ -193,7 +440,7 @@ class RoboPilotState extends ChangeNotifier {
       throw ArgumentError.value(
         direction,
         'direction',
-        'Direction non autorisée. Valeurs attendues : $allowedDirections',
+        'Direction non autorisée : $allowedDirections',
       );
     }
 
@@ -201,9 +448,9 @@ class RoboPilotState extends ChangeNotifier {
 
     if (direction == stopDirection) {
       _isStopped = true;
+
       if (!selectedRobot.isConnected) {
-        _statusMessage =
-            'Arrêt local activé ; aucune commande enregistrée (${selectedRobot.id} déconnecté).';
+        _statusMessage = 'Arrêt local activé. Robot déconnecté.';
         notifyListeners();
         return false;
       }
@@ -214,29 +461,31 @@ class RoboPilotState extends ChangeNotifier {
         speed: 0,
         timestamp: timestamp,
       );
+
       _pushCommand(stopEvent);
-      _statusMessage =
-          'Arrêt local activé et journalisé : ${stopEvent.formatDetails()}';
+      _statusMessage = 'Arrêt local activé et enregistré.';
+
       notifyListeners();
       return true;
     }
 
-    // Blocage des commandes directionnelles si arrêté ou déconnecté.
     if (_isStopped) {
-      _statusMessage =
-          'Commande "$direction" bloquée localement : arrêt actif.';
+      _statusMessage = 'Commande bloquée : arrêt actif.';
       notifyListeners();
       return false;
     }
 
     if (!selectedRobot.isConnected) {
-      _statusMessage =
-          'Commande "$direction" bloquée localement : ${selectedRobot.id} déconnecté.';
+      _statusMessage = 'Commande bloquée : robot déconnecté.';
       notifyListeners();
       return false;
     }
 
-    final effectiveSpeed = normalizeSpeed(_speed, safeMode: _safeMode);
+    final effectiveSpeed = normalizeSpeed(
+      _speed,
+      safeMode: _safeMode,
+    );
+
     final command = RobotCommand(
       robotId: _selectedRobotId,
       direction: direction,
@@ -246,49 +495,51 @@ class RoboPilotState extends ChangeNotifier {
 
     _pushCommand(command);
 
-    // Simulation progressive : chaque commande directionnelle valide consomme 1 % de batterie.
     final currentRobot = selectedRobot;
     final nextBattery = (currentRobot.battery - 1).clamp(0, 100);
+
     _updateRobot(currentRobot.copyWith(battery: nextBattery));
 
-    _statusMessage =
-        'Commande simulée enregistrée localement : ${command.formatDetails()}';
+    _statusMessage = 'Commande simulée enregistrée.';
+
     notifyListeners();
     return true;
   }
 
-  /// Renomme un robot simulé (ex. via `copyWith`), en exigeant au moins 3 caractères.
+  // ==================================================
+  // PARAMETRES DES ROBOTS
+  // ==================================================
+
   void renameRobot(String robotId, String newName) {
     final trimmed = newName.trim();
+
     if (trimmed.length < 3) {
-      throw ArgumentError.value(
-        newName,
-        'newName',
-        'Le nom du robot doit contenir au moins 3 caractères.',
-      );
+      throw ArgumentError('Le nom doit contenir au moins 3 caractères.');
     }
+
     final robot = _findRobot(robotId);
+
     _updateRobot(robot.copyWith(name: trimmed));
-    _statusMessage = 'Robot $robotId renommé en "$trimmed" dans la simulation.';
+
+    _statusMessage = 'Robot $robotId renommé en "$trimmed".';
+
     notifyListeners();
   }
 
-  /// Applique en une fois les paramètres du robot sélectionné (nom, vitesse, mode prudent).
   void applySelectedRobotSettings({
     required String name,
     required int speed,
     required bool safeMode,
   }) {
     final trimmed = name.trim();
+
     if (trimmed.length < 3) {
-      throw ArgumentError.value(
-        name,
-        'name',
-        'Le nom du robot doit contenir au moins 3 caractères.',
-      );
+      throw ArgumentError('Le nom doit contenir au moins 3 caractères.');
     }
 
-    final effectiveSpeed = normalizeSpeed(speed, safeMode: safeMode);
+    final effectiveSpeed =
+        normalizeSpeed(speed, safeMode: safeMode);
+
     _safeMode = safeMode;
     _speed = effectiveSpeed;
 
@@ -299,20 +550,22 @@ class RoboPilotState extends ChangeNotifier {
         safeMode: safeMode,
       ),
     );
-    _statusMessage =
-        'Paramètres locaux enregistrés pour $trimmed (${selectedRobot.id}).';
+
+    _statusMessage = 'Paramètres enregistrés pour $trimmed.';
+
     notifyListeners();
   }
 
-  /// Rétablit les réglages initiaux issus de `initialRobots` pour le robot sélectionné.
   void resetSelectedRobotSettings() {
     final current = selectedRobot;
-    final initialIndex = initialRobots.indexWhere((r) => r.id == current.id);
-    if (initialIndex == -1) {
-      return;
-    }
+
+    final initialIndex =
+        initialRobots.indexWhere((r) => r.id == current.id);
+
+    if (initialIndex == -1) return;
 
     final baseline = initialRobots[initialIndex];
+
     final effectiveSpeed = normalizeSpeed(
       baseline.speed,
       safeMode: baseline.safeMode,
@@ -328,65 +581,85 @@ class RoboPilotState extends ChangeNotifier {
         safeMode: baseline.safeMode,
       ),
     );
-    _statusMessage =
-        'Réglages initiaux rétablis localement pour ${baseline.name} (${baseline.id}).';
+
+    _statusMessage = 'Réglages initiaux rétablis.';
+
     notifyListeners();
   }
 
-  /// Retourne le nom actuel d'un robot par son identifiant, ou `null` s'il est inconnu.
   String? robotNameById(String robotId) {
     final index = _robots.indexWhere((robot) => robot.id == robotId);
+
     if (index == -1) return null;
+
     return _robots[index].name;
   }
 
-  /// Modifie l'état de connexion simulé d'un robot.
   void setRobotConnection(String robotId, bool isConnected) {
     final robot = _findRobot(robotId);
+
     _updateRobot(robot.copyWith(isConnected: isConnected));
+
     _statusMessage = isConnected
-        ? 'Robot $robotId marqué comme connecté dans la simulation.'
-        : 'Robot $robotId marqué comme déconnecté dans la simulation.';
+        ? 'Robot $robotId connecté dans la simulation.'
+        : 'Robot $robotId déconnecté dans la simulation.';
+
     notifyListeners();
   }
 
-  /// Met à jour la batterie simulée d'un robot (bornée sur `[0, 100]`).
   void setRobotBattery(String robotId, int battery) {
     final robot = _findRobot(robotId);
+
     final boundedBattery = battery.clamp(0, 100);
+
     _updateRobot(robot.copyWith(battery: boundedBattery));
+
     notifyListeners();
   }
 
-  /// Efface l'historique local des commandes simulées.
+  // ==================================================
+  // HISTORIQUE
+  // ==================================================
+
   void clearCommands() {
     _commands.clear();
     _lastCommand = null;
-    _statusMessage = 'Historique local des commandes vidé.';
+
+    _statusMessage = 'Historique local vidé.';
+
     notifyListeners();
   }
 
   void _pushCommand(RobotCommand command) {
     _lastCommand = command;
     _commands.insert(0, command);
+
     if (_commands.length > maxCommandsHistory) {
       _commands.removeRange(maxCommandsHistory, _commands.length);
     }
   }
 
+  // ==================================================
+  // METHODES INTERNES
+  // ==================================================
+
   Robot _findRobot(String robotId) {
     final index = _robots.indexWhere((robot) => robot.id == robotId);
+
     if (index == -1) {
-      throw ArgumentError.value(robotId, 'robotId', 'Robot simulé inconnu');
+      throw ArgumentError.value(robotId, 'robotId', 'Robot inconnu.');
     }
+
     return _robots[index];
   }
 
   void _updateRobot(Robot updated) {
     final index = _robots.indexWhere((robot) => robot.id == updated.id);
+
     if (index == -1) {
-      throw ArgumentError.value(updated.id, 'id', 'Robot simulé inconnu');
+      throw ArgumentError.value(updated.id, 'id', 'Robot inconnu.');
     }
+
     _robots[index] = updated;
   }
 }

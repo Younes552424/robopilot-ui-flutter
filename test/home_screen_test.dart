@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:robopilot_ui/main.dart';
 import 'package:robopilot_ui/state/robo_pilot_state.dart';
@@ -54,6 +54,8 @@ void main() {
         );
 
         // Appui sur la carte de R02 : sélection et synchronisation d'état.
+        await tester.ensureVisible(r02Card);
+        await tester.pumpAndSettle();
         await tester.tap(r02Card);
         await tester.pump();
 
@@ -99,6 +101,8 @@ void main() {
         final r02PilotButton = find.byKey(
           const ValueKey<String>('pilot-button-R02'),
         );
+        await tester.ensureVisible(r02PilotButton);
+        await tester.pumpAndSettle();
         await tester.tap(r02PilotButton);
         await tester.pumpAndSettle();
 
@@ -120,7 +124,10 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Paramètres'));
         await tester.pumpAndSettle();
-        expect(find.text('Robot sélectionné : Rover Test (R02)'), findsOneWidget);
+        expect(
+          find.text('Robot sélectionné : Rover Test (R02)'),
+          findsOneWidget,
+        );
       },
     );
   });

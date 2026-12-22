@@ -13,6 +13,8 @@ void main() {
     String robotId,
   ) async {
     final pilotButton = find.byKey(ValueKey<String>('pilot-button-$robotId'));
+    await tester.ensureVisible(pilotButton);
+    await tester.pumpAndSettle();
     await tester.tap(pilotButton);
     await tester.pumpAndSettle();
   }
