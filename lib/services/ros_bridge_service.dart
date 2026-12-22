@@ -156,12 +156,13 @@ class RosBridgeService {
   }
 
   void _subscribe(String topic) {
-     if (_channel == null || !_isConnected) return;
-     final packet = {
-       'op': 'subscribe',
-       'topic': topic,
-     };
-     _channel!.sink.add(jsonEncode(packet));
+    if (_channel == null || !_isConnected) return;
+    final packet = {
+      'op': 'subscribe',
+      'topic': topic,
+      'type': 'std_msgs/msg/String',
+    };
+    _channel!.sink.add(jsonEncode(packet));
   }
 
   /// Pour les tests uniquement : simule un changement d'état de connexion ROS
