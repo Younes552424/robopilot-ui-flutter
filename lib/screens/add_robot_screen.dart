@@ -1,10 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../state/app_live_store.dart';
+import '../state/robo_pilot_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/wave_background.dart';
 
 class AddRobotScreen extends StatefulWidget {
-  const AddRobotScreen({super.key});
+  final RoboPilotState? state;
+
+  const AddRobotScreen({super.key, this.state});
 
   @override
   State<AddRobotScreen> createState() => _AddRobotScreenState();
@@ -19,18 +23,22 @@ class _AddRobotScreenState extends State<AddRobotScreen> {
     if (!mounted) return;
     setState(() => _isScanning = false);
 
+    final host = widget.state?.rosHost ?? '127.0.0.1';
+    final port = widget.state?.rosPort ?? 9090;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('LIMO Mini R01 détecté sur le réseau (192.168.1.42)'),
+      SnackBar(
+        content: Text('Cible ROS 2 actuelle : ws://$host:$port'),
       ),
     );
   }
 
   Future<void> _showManualIpDialog() async {
-    final ipController = TextEditingController(text: '192.168.1.42');
-    final portController = TextEditingController(text: '9090');
+    final initialHost = widget.state?.rosHost ?? '127.0.0.1';
+    final initialPort = (widget.state?.rosPort ?? 9090).toString();
+    final ipController = TextEditingController(text: initialHost);
+    final portController = TextEditingController(text: initialPort);
 
-    final result = await showDialog<String>(
+    final result = await showDialog<({String host, int port})>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -47,11 +55,11 @@ class _AddRobotScreenState extends State<AddRobotScreen> {
           children: [
             TextField(
               controller: ipController,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
+              keyboardType: TextInputType.url,
+              decoration: InputDecoration(
                 labelText: 'Adresse IP du robot',
-                hintText: '192.168.1.42',
-                border: OutlineInputBorder(),
+                hintText: initialHost,
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 12),
@@ -77,10 +85,10 @@ class _AddRobotScreenState extends State<AddRobotScreen> {
               foregroundColor: Colors.white,
             ),
             onPressed: () {
-              final ip = ipController.text.trim();
-              final port = portController.text.trim();
-              if (ip.isNotEmpty && port.isNotEmpty) {
-                Navigator.pop(ctx, 'ws://$ip:$port');
+              final ip = RoboPilotState.normalizeRosHost(ipController.text);
+              final port = int.tryParse(portController.text.trim());
+              if (ip.isNotEmpty && port != null && port >= 1 && port <= 65535) {
+                Navigator.pop(ctx, (host: ip, port: port));
               }
             },
             child: const Text('Connecter'),
@@ -90,9 +98,19 @@ class _AddRobotScreenState extends State<AddRobotScreen> {
     );
 
     if (result != null && mounted) {
+      final endpoint = 'ws://${result.host}:${result.port}';
+      final state = widget.state;
+      if (state != null) {
+        state.setRosConfig(result.host, result.port);
+        state.setRealMode(true);
+        AppLiveStore.instance.setConnected(
+          true,
+          robotName: '${state.selectedRobot.name} (${result.host})',
+        );
+      }
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Cible enregistrée : $result')));
-      Navigator.pop(context, result);
+          .showSnackBar(SnackBar(content: Text('Connexion ROS 2 vers $endpoint')));
+      Navigator.pop(context, endpoint);
     }
   }
 

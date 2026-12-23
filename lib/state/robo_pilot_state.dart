@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/initial_data.dart';
 import '../models/robot.dart';
@@ -27,6 +28,9 @@ class RoboPilotState extends ChangeNotifier {
   bool _safeMode;
   RobotCommand? _lastCommand;
   String? _statusMessage;
+
+  static const String _kRosHostKey = 'robopilot_ros_host';
+  static const String _kRosPortKey = 'robopilot_ros_port';
 
   // État du mode Réel (ROS 2)
   bool _isRealMode = false;
@@ -154,12 +158,59 @@ class RoboPilotState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setRosConfig(String host, int port) {
-    _rosHost = host;
-    _rosPort = port;
-    if (_isRealMode) {
-      _rosBridge.connect(host, port);
+  static String normalizeRosHost(String rawHost) {
+    var host = rawHost.trim();
+    host = host.replaceFirst(RegExp(r'^wss?://', caseSensitive: false), '');
+    final slashIndex = host.indexOf('/');
+    if (slashIndex != -1) {
+      host = host.substring(0, slashIndex);
     }
+    final colonIndex = host.indexOf(':');
+    if (colonIndex != -1) {
+      host = host.substring(0, colonIndex);
+    }
+    return host.trim();
+  }
+
+  Future<void> loadRosConfig() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedHost = prefs.getString(_kRosHostKey);
+      final savedPort = prefs.getInt(_kRosPortKey);
+      if (savedHost != null && savedHost.trim().isNotEmpty) {
+        _rosHost = normalizeRosHost(savedHost);
+      }
+      if (savedPort != null && savedPort >= 1 && savedPort <= 65535) {
+        _rosPort = savedPort;
+      }
+      notifyListeners();
+    } catch (_) {
+      // Ignore si SharedPreferences n'est pas disponible (ex. tests unitaires).
+    }
+  }
+
+  Future<void> _saveRosConfig() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kRosHostKey, _rosHost);
+      await prefs.setInt(_kRosPortKey, _rosPort);
+    } catch (_) {
+      // Ignore si SharedPreferences n'est pas disponible (ex. tests unitaires).
+    }
+  }
+
+  void setRosConfig(String host, int port) {
+    final cleanHost = normalizeRosHost(host);
+    if (cleanHost.isEmpty || port < 1 || port > 65535) {
+      return;
+    }
+    _rosHost = cleanHost;
+    _rosPort = port;
+    _saveRosConfig();
+    if (_isRealMode) {
+      _rosBridge.connect(_rosHost, _rosPort);
+    }
+    _statusMessage = 'Adresse ROS 2 enregistrée : ws://$_rosHost:$_rosPort';
     notifyListeners();
   }
 
