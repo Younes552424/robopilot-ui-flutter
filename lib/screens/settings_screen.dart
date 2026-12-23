@@ -16,6 +16,73 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _notifications = true;
 
+  Future<void> _editRosEndpoint() async {
+    final ipController = TextEditingController(text: widget.state.rosHost);
+    final portController =
+        TextEditingController(text: widget.state.rosPort.toString());
+
+    final result = await showDialog<({String host, int port})>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Adresse du robot ROS 2'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: ipController,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'Adresse IP ou hôte',
+                hintText: '192.168.1.42',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: portController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Port WebSocket (rosbridge)',
+                hintText: '9090',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final host = RoboPilotState.normalizeRosHost(ipController.text);
+              final port = int.tryParse(portController.text.trim());
+              if (host.isNotEmpty &&
+                  port != null &&
+                  port >= 1 &&
+                  port <= 65535) {
+                Navigator.pop(ctx, (host: host, port: port));
+              }
+            },
+            child: const Text('Enregistrer'),
+          ),
+        ],
+      ),
+    );
+
+    if (result != null && mounted) {
+      widget.state.setRosConfig(result.host, result.port);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Cible ROS 2 mise à jour : ws://${result.host}:${result.port}',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -235,6 +302,79 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       max: 100,
                       activeColor: AppColors.accentBlue,
                       onChanged: (v) => widget.state.setSpeed(v.round()),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Text(
+                'Connexion ROS 2 (Mode Réel)',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: cardColor,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isDark ? AppColors.darkBorder : AppColors.border,
+                  ),
+                  boxShadow: isDark ? null : AppColors.softShadow,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      secondary: const Icon(Icons.router_outlined),
+                      title: const Text('Mode Réel (ROS 2)'),
+                      subtitle: Text(
+                        widget.state.isRealMode
+                            ? (widget.state.rosConnected
+                                ? 'Connecté'
+                                : 'Déconnecté${widget.state.rosBridge.lastError != null ? ' : ${widget.state.rosBridge.lastError}' : ''}')
+                            : 'Simulation locale active',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      value: widget.state.isRealMode,
+                      activeThumbColor: AppColors.accentBlue,
+                      onChanged: (enabled) {
+                        playUiFeedback();
+                        widget.state.setRealMode(enabled);
+                      },
+                    ),
+                    const Divider(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Endpoint WebSocket',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'ws://${widget.state.rosHost}:${widget.state.rosPort}',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        FilledButton.tonalIcon(
+                          onPressed: _editRosEndpoint,
+                          icon: const Icon(Icons.edit_rounded, size: 18),
+                          label: const Text('Modifier'),
+                        ),
+                      ],
                     ),
                   ],
                 ),

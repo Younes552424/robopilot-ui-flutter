@@ -116,21 +116,29 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen> {
       mapped = 'Gauche';
     } else if (lower.contains('droit') || lower.contains('right')) {
       mapped = 'Droite';
+    } else if (lower.contains('reprend')) {
+      mapped = 'Reprendre';
     } else if (lower.contains('stop') || lower.contains('arr')) {
       mapped = 'STOP';
     }
 
     if (mapped != null) {
-      widget.state.recordCommand(mapped);
+      widget.state.executeVoiceCommand(mapped);
       AppLiveStore.instance.logCommand(mapped, source: 'Voix');
+      final isStoppedBlock =
+          widget.state.isStopped && mapped != 'STOP' && mapped != 'Reprendre';
       setState(() {
         _lastCommand = mapped!;
-        _statusText = 'Commande envoyée : $mapped';
+        _statusText = isStoppedBlock
+            ? 'Arrêt actif : dites ou appuyez sur "Reprendre"'
+            : (widget.state.isRealMode && !widget.state.rosConnected
+                ? 'ROS 2 déconnecté (${widget.state.rosHost}:${widget.state.rosPort})'
+                : 'Commande exécutée : $mapped');
       });
     } else {
       setState(() {
         _statusText =
-            'Commande non reconnue. Essayez "Avancer", "Gauche" ou "Stop".';
+            'Commande non reconnue. Essayez "Avancer", "Gauche", "Stop" ou "Reprendre".';
       });
     }
   }

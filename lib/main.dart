@@ -20,7 +20,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await loadAppPreferences();
   await AppLiveStore.instance.load();
-  runApp(const RoboPilotApp());
+  final state = RoboPilotState();
+  await state.loadRosConfig();
+  runApp(RoboPilotApp(state: state));
 }
 
 class RoboPilotApp extends StatefulWidget {
@@ -70,7 +72,7 @@ class _RoboPilotAppState extends State<RoboPilotApp> {
             '/history': (_) => HistoryScreen(state: _state),
             '/robot-details': (_) => RobotDetailsScreen(state: _state),
             '/settings': (_) => SettingsScreen(state: _state),
-            '/add-robot': (_) => const AddRobotScreen(),
+            '/add-robot': (_) => AddRobotScreen(state: _state),
             '/voice': (_) => VoiceCommandScreen(state: _state),
             '/about': (_) => const AboutScreen(),
             '/notifications': (_) => NotificationsScreen(state: _state),

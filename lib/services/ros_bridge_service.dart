@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 /// Service gérant la connexion ROS 2 via WebSocket (rosbridge).
@@ -12,6 +13,14 @@ class RosBridgeService {
   WebSocketChannel? _channel;
   bool _isConnected = false;
   StreamSubscription? _subscription;
+  String? _currentHost;
+  int? _currentPort;
+  String? _lastError;
+  int _connectionGeneration = 0;
+
+  String? get currentHost => _currentHost;
+  int? get currentPort => _currentPort;
+  String? get lastError => _lastError;
 
   Map<String, dynamic>? _latestScan;
   DateTime? _lastScanTime;
@@ -42,16 +51,52 @@ class RosBridgeService {
   void connect(String host, int port) {
     disconnect();
 
-    final uri = Uri.parse('ws://$host:$port');
+    final cleanHost = host
+        .trim()
+        .replaceFirst(RegExp(r'^wss?://', caseSensitive: false), '')
+        .split('/')
+        .first
+        .split(':')
+        .first;
+    if (cleanHost.isEmpty || port <= 0 || port > 65535) {
+      _lastError = 'Adresse invalide : $host:$port';
+      _handleDisconnect();
+      return;
+    }
+
+    final generation = ++_connectionGeneration;
+    _currentHost = cleanHost;
+    _currentPort = port;
+    _lastError = null;
+    final uri = Uri.parse('ws://$cleanHost:$port');
     try {
-      _channel = WebSocketChannel.connect(uri);
-      _subscription = _channel!.stream.listen(
+      final channel = WebSocketChannel.connect(uri);
+      _channel = channel;
+      _subscription = channel.stream.listen(
         (data) => _handleMessage(data),
-        onDone: () => _handleDisconnect(),
-        onError: (_) => _handleDisconnect(),
+        onDone: () {
+          if (generation == _connectionGeneration) {
+            _handleDisconnect();
+          }
+        },
+        onError: (Object error) {
+          if (generation == _connectionGeneration) {
+            _lastError = error.toString();
+            debugPrint('[RosBridge] erreur stream ($uri): $error');
+            _handleDisconnect();
+          }
+        },
       );
       _isConnected = true;
       _connectionController.add(true);
+
+      channel.ready.catchError((Object error) {
+        if (generation == _connectionGeneration) {
+          _lastError = error.toString();
+          debugPrint('[RosBridge] connexion échouée ($uri): $error');
+          _handleDisconnect();
+        }
+      });
 
       // Annonce les topics avant toute publication (rosbridge nécessite
       // le type de topic pour pouvoir router les messages).
@@ -64,6 +109,8 @@ class RosBridgeService {
       _subscribe('/robopilot/pose');
       _subscribe('/robopilot/nav_status');
     } catch (e) {
+      _lastError = e.toString();
+      debugPrint('[RosBridge] exception connect ($uri): $e');
       _handleDisconnect();
     }
   }
@@ -84,6 +131,7 @@ class RosBridgeService {
   }
 
   void disconnect() {
+    _connectionGeneration++;
     _subscription?.cancel();
     _subscription = null;
     _channel?.sink.close();
